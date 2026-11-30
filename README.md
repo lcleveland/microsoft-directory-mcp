@@ -393,7 +393,7 @@ Each action needs any one of the permissions it accepts. This list covers every 
 | `GroupMember.Read.All` | `entra_group` reads, `entra_user member_of` |
 | `Device.Read.All` | `entra_device` search, get, owners; `entra_user devices` |
 | `DeviceManagementManagedDevices.Read.All` | `entra_device` managed_search, managed_get; `entra_intune detected_apps` [Intune] |
-| `DeviceManagementConfiguration.Read.All` | `entra_intune` compliance, config_profiles [Intune] |
+| `DeviceManagementConfiguration.Read.All` | `entra_intune` compliance, config_profiles [Intune]; Settings Catalog via `entra_api get /beta/deviceManagement/configurationPolicies` |
 | `DeviceManagementServiceConfig.Read.All` | `entra_intune autopilot` [Intune] |
 | `UserAuthenticationMethod.Read.All` | `entra_user auth_methods` |
 | `AuditLog.Read.All` | `entra_audit`, `entra_signin` [P1], `entra_user registration` (one user, or the tenant-wide report) [P1], and `signInActivity` on user gets [P1] |

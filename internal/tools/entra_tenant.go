@@ -23,7 +23,7 @@ var (
 		brief: []string{"id", "appId", "displayName", "signInAudience", "createdDateTime"},
 	}.curated("passwordCredentials", "keyCredentials", "appRoles")
 	entraRoleDefs = entraKind{path: "/v1.0/roleManagement/directory/roleDefinitions",
-		brief: []string{"id", "displayName", "description", "isBuiltIn", "isEnabled", "templateId"}}
+		brief: []string{"id", "displayName", "description", "isBuiltIn", "isEnabled", "isPrivileged", "templateId"}}
 	entraSkus = entraKind{path: "/v1.0/subscribedSkus",
 		brief: []string{"skuId", "skuPartNumber", "capabilityStatus", "consumedUnits", "prepaidUnits", "appliesTo"}}
 
@@ -271,7 +271,7 @@ func init() {
 		),
 		entraTool("entra_role", "security", "Entra ID directory roles",
 			"Directory roles. definitions: role definitions (id, displayName, description, isBuiltIn, isEnabled, "+
-				"templateId). assignments: active role assignments, each with roleDefinition and principal (id, "+
+				"isPrivileged, templateId); filter e.g. isPrivileged eq true (null means unclassified, not unprivileged). assignments: active role assignments, each with roleDefinition and principal (id, "+
 				"displayName, @odata.type) and directoryScopeId (/ is the whole tenant); filter on principalId, "+
 				"roleDefinitionId or directoryScopeId. eligibility: PIM eligibility schedules in the same shape, with "+
 				"memberType, status and scheduleInfo (needs P2).",

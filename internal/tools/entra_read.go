@@ -453,7 +453,8 @@ func init() {
 				"appRoleId, resourceId and resourceDisplayName of the enterprise app, principalType, createdDateTime); "+
 				"those it has through a group are on the group. devices: the devices the user owns or registered, each with relation. licenses: "+
 				"assignedLicenses and licenseAssignmentStates (direct or group-inherited, errors), with skuPartNumber. "+
-				"auth_methods: the user's registered authentication methods. registration: the user's MFA and SSPR "+
+				"auth_methods: the user's registered authentication methods, each with createdDateTime and lastUsedDateTime "+
+				"(best effort per Microsoft: null does not mean never used). registration: the user's MFA and SSPR "+
 				"registration details (P1); without id, every user's as briefs (id, userPrincipalName, userDisplayName, "+
 				"userType, isAdmin, isMfaRegistered, isMfaCapable, isSsprRegistered, isPasswordlessCapable, methodsRegistered, "+
 				"lastUpdatedDateTime), filtered on those, e.g. isMfaRegistered eq false."+counterpartDoc, entraUserDoc,
@@ -525,7 +526,9 @@ func init() {
 			"Intune, read only; needs an Intune licence. compliance: compliance policies as briefs (id, displayName, "+
 				"description, version, lastModifiedDateTime); with id (a policy's), each device's status against it (id, "+
 				"deviceDisplayName, userPrincipalName, status, lastReportedDateTime); filter e.g. status eq 'nonCompliant'. "+
-				"config_profiles: configuration profiles, and with id each device's status, in the same shapes. detected_apps: "+
+				"config_profiles: configuration profiles (deviceConfigurations), and with id each device's status, in the same "+
+				"shapes. Administrative Templates are migrating to Settings Catalog policies, which are beta only: "+
+				"entra_api get /beta/deviceManagement/configurationPolicies (/{id}/settings for one's settings). detected_apps: "+
 				"software Intune found on managed devices (id, displayName, version, publisher, platform, deviceCount); with "+
 				"id (an app's), the managed devices that have it, as entra_device managed_search briefs. autopilot: Windows "+
 				"Autopilot devices (id, serialNumber, manufacturer, model, groupTag, enrollmentState, lastContactedDateTime, "+
