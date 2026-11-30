@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"context"
 	_ "embed"
+	"encoding/json"
 	"log/slog"
 	"time"
 
@@ -98,7 +99,7 @@ func registerADStatus(s *mcp.Server, d Deps) {
 		out.DC, out.Bound, out.RootDSE = dc, conn != nil, root
 		if err != nil {
 			out.Detail = err.Error()
-			return &mcp.CallToolResult{IsError: true}, out, nil
+			return errorResult(out), out, nil
 		}
 		out.Domains, _ = d.AD.Status(ctx)
 		return nil, out, nil
@@ -150,7 +151,7 @@ func registerEntraStatus(s *mcp.Server, d Deps) {
 		exp, err := d.Graph.Token(ctx)
 		if err != nil {
 			out.Detail = err.Error()
-			return &mcp.CallToolResult{IsError: true}, out, nil
+			return errorResult(out), out, nil
 		}
 		out.Authenticated = true
 		out.TokenExpires = exp.UTC().Format(time.RFC3339)
@@ -162,7 +163,7 @@ func registerEntraStatus(s *mcp.Server, d Deps) {
 		}
 		if err := d.Graph.Get(ctx, "/v1.0/organization?$select=id,onPremisesSyncEnabled,onPremisesLastSyncDateTime", &org); err != nil {
 			out.Detail = err.Error()
-			return &mcp.CallToolResult{IsError: true}, out, nil
+			return errorResult(out), out, nil
 		}
 		if len(org.Value) > 0 {
 			out.OnPremisesSyncEnabled = org.Value[0].OnPremisesSyncEnabled
@@ -170,4 +171,11 @@ func registerEntraStatus(s *mcp.Server, d Deps) {
 		}
 		return nil, out, nil
 	})
+}
+
+// errorResult carries out as the error's text: go-sdk >= 1.9 drops a typed
+// handler's output from IsError results, so the diagnostics would otherwise be lost.
+func errorResult(out any) *mcp.CallToolResult {
+	b, _ := json.Marshal(out)
+	return &mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: string(b)}}}
 }

@@ -3,6 +3,7 @@ package tools
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -95,7 +96,12 @@ func call(t *testing.T, cs *mcp.ClientSession, name string, args map[string]any)
 	if err != nil {
 		t.Fatal(err)
 	}
-	sc, _ := res.StructuredContent.(map[string]any)
+	// Round-trip so numbers are float64 (go-sdk >= 1.9 hands back json.Number).
+	var sc map[string]any
+	if res.StructuredContent != nil {
+		b, _ := json.Marshal(res.StructuredContent)
+		json.Unmarshal(b, &sc)
+	}
 	return sc, res.IsError
 }
 

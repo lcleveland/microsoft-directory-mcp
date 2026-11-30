@@ -2,6 +2,7 @@ package tools
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -149,7 +150,16 @@ func status(t *testing.T, cs *mcp.ClientSession, name string) map[string]any {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return res.StructuredContent.(map[string]any)
+	if sc, ok := res.StructuredContent.(map[string]any); ok {
+		return sc
+	}
+	var sc map[string]any // an error result carries its diagnostics as text (errorResult)
+	if len(res.Content) > 0 {
+		if tc, ok := res.Content[0].(*mcp.TextContent); ok {
+			json.Unmarshal([]byte(tc.Text), &sc)
+		}
+	}
+	return sc
 }
 
 // hidden flattens a status's hidden_actions to "tool action: reason".
