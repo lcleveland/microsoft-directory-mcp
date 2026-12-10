@@ -21,7 +21,7 @@ buildGoModule (finalAttrs: {
     ];
   };
 
-  vendorHash = "sha256-sf+MrGdTMFVR3J8etDTFHuoszxSRcfI8QtPvqzYJZHI=";
+  vendorHash = "sha256-QIbTiwZDUSz3b/UabI3ennH5Hh5F0zaTMF/kRTr++FU=";
 
   subPackages = [ "cmd/microsoft-directory-mcp" ];
   env.CGO_ENABLED = 0;
