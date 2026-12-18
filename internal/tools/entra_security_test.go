@@ -32,16 +32,18 @@ func errText(t *testing.T, cs *mcp.ClientSession, name string, args map[string]a
 	return b.String()
 }
 
-// Without P1 and P2 the probe hides sign-ins and risk, and entra_status
-// says why; audit stays (it works on Free).
+// Without P1 and P2 the probe hides sign-ins and the P2 risk actions, and
+// entra_status says why; audit stays (it works on Free), and so do risky
+// service principals (Workload Identities Premium, which the probe can't see).
 func TestSignInAndRiskGatedByLicence(t *testing.T) {
 	cs, _ := entraSession(t, &graph.Probe{Licences: map[string]string{"P1": graph.Absent, "P2": graph.Absent}},
 		func(*http.Request) string { return `{"value":[]}` })
 	got := listed(t, cs)
-	for _, name := range []string{"entra_signin", "entra_risk"} {
-		if _, ok := got[name]; ok {
-			t.Errorf("%s registered without its licence", name)
-		}
+	if _, ok := got["entra_signin"]; ok {
+		t.Error("entra_signin registered without its licence")
+	}
+	if !slices.Equal(got["entra_risk"], []string{"risky_service_principals"}) {
+		t.Errorf("entra_risk actions %v", got["entra_risk"])
 	}
 	if !slices.Equal(got["entra_audit"], []string{"search"}) {
 		t.Errorf("entra_audit actions %v", got["entra_audit"])

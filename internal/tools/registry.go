@@ -168,6 +168,12 @@ func addActionTool[In interface{ action() string }, Out any](s *mcp.Server, d De
 			var zero Out
 			return nil, zero, err
 		}
+		if slices.ContainsFunc(t.Actions, func(a Action) bool { return a.Name == in.action() && len(a.Capabilities) > 0 }) {
+			if ask, err := confirmInClient(ctx, req, t.Name, in.action(), in); ask != nil || err != nil {
+				var zero Out
+				return ask, zero, err
+			}
+		}
 		return h(ctx, req, in)
 	})
 }

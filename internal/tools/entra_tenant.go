@@ -274,12 +274,19 @@ func init() {
 				"isPrivileged, templateId); filter e.g. isPrivileged eq true (null means unclassified, not unprivileged). assignments: active role assignments, each with roleDefinition and principal (id, "+
 				"displayName, @odata.type) and directoryScopeId (/ is the whole tenant); filter on principalId, "+
 				"roleDefinitionId or directoryScopeId. eligibility: PIM eligibility schedules in the same shape, with "+
-				"memberType, status and scheduleInfo (needs P2).",
+				"memberType, status and scheduleInfo (needs P2). active: role assignments in effect right now, PIM "+
+				"activations included, in the same shape with assignmentType (Assigned or Activated), memberType, startDateTime "+
+				"and endDateTime (null: permanent); needs P2. deleted_definitions: custom role definitions deleted in the last 30 "+
+				"days, as definitions briefs.",
 			nil,
 			entraAction{Action{Name: "definitions", Perms: roleRead}, entraSearch(entraRoleDefs)},
 			entraAction{Action{Name: "assignments", Perms: roleRead}, roleList("/v1.0/roleManagement/directory/roleAssignments")},
 			entraAction{Action{Name: "eligibility", Perms: []string{"RoleEligibilitySchedule.Read.Directory", "RoleManagement.Read.Directory", "RoleManagement.Read.All"}, Licence: "P2"},
 				roleList("/v1.0/roleManagement/directory/roleEligibilitySchedules", "memberType", "status", "scheduleInfo")},
+			entraAction{Action{Name: "active", Perms: []string{"RoleAssignmentSchedule.Read.Directory", "RoleManagement.Read.Directory", "RoleManagement.Read.All"}, Licence: "P2"},
+				roleList("/v1.0/roleManagement/directory/roleAssignmentScheduleInstances", "assignmentType", "memberType", "startDateTime", "endDateTime")},
+			entraAction{Action{Name: "deleted_definitions", Perms: roleRead},
+				entraSearch(entraKind{path: "/v1.0/roleManagement/directory/deletedItems/roleDefinitions", brief: entraRoleDefs.brief})},
 		),
 		entraTool("entra_license", "devices", "Entra ID licence SKUs",
 			"skus: the tenant's subscribed SKUs (skuId, skuPartNumber, capabilityStatus, consumedUnits, prepaidUnits "+

@@ -109,12 +109,12 @@ func TestEntraReadRosterRegisters(t *testing.T) {
 	cs, _ := entraSession(t, nil, func(*http.Request) string { return `{}` })
 	got := listed(t, cs)
 	for name, want := range map[string][]string{
-		"entra_user":     {"search", "get", "member_of", "direct_reports", "app_assignments", "devices", "licenses", "auth_methods", "registration"},
+		"entra_user":     {"search", "get", "member_of", "direct_reports", "app_assignments", "devices", "licenses", "auth_methods", "registration", "sponsor_of"},
 		"entra_group":    {"search", "get", "members", "owners"},
-		"entra_device":   {"search", "get", "owners", "managed_search", "managed_get"},
+		"entra_device":   {"search", "get", "owners", "managed_search", "managed_get", "laps"},
 		"entra_api":      {"get"},
 		"entra_app":      {"search_sps", "get_sp", "search_apps", "get_app", "expiring_credentials"},
-		"entra_role":     {"definitions", "assignments", "eligibility"},
+		"entra_role":     {"definitions", "assignments", "eligibility", "active", "deleted_definitions"},
 		"entra_license":  {"skus"},
 		"entra_org":      {"info"},
 		"entra_health":   {"services", "issues", "messages"},
@@ -122,7 +122,7 @@ func TestEntraReadRosterRegisters(t *testing.T) {
 		"entra_defender": {"incidents", "alerts"},
 		"entra_audit":    {"search"},
 		"entra_signin":   {"search"},
-		"entra_risk":     {"risky_users", "risk_detections"},
+		"entra_risk":     {"risky_users", "risk_detections", "risky_service_principals"},
 		"entra_policy":   {"conditional_access", "named_locations", "auth_methods_policy", "security_defaults"},
 	} {
 		if !slices.Equal(got[name], want) {
@@ -135,7 +135,7 @@ func TestEntraReadRosterRegisters(t *testing.T) {
 func TestIntuneActionsHiddenWithoutIntune(t *testing.T) {
 	cs, _ := entraSession(t, &graph.Probe{Licences: map[string]string{"P1": graph.Present, "Intune": graph.Absent}}, func(*http.Request) string { return `{}` })
 	got := listed(t, cs)
-	if !slices.Equal(got["entra_device"], []string{"search", "get", "owners"}) {
+	if !slices.Equal(got["entra_device"], []string{"search", "get", "owners", "laps"}) {
 		t.Errorf("entra_device actions %v", got["entra_device"])
 	}
 	if _, ok := got["entra_intune"]; ok {
@@ -201,7 +201,7 @@ func TestGroupAndDeviceGetSelectFieldSets(t *testing.T) {
 		tool, path, expand string
 		want               []string
 	}{
-		{"entra_group", "/v1.0/groups/" + id, "", append(slices.Clone(entraGroups.brief), "description", "membershipRule", "isAssignableToRole", "onPremisesSecurityIdentifier")},
+		{"entra_group", "/v1.0/groups/" + id, "", append(slices.Clone(entraGroups.brief), "description", "membershipRule", "isAssignableToRole", "onPremisesSecurityIdentifier", "onPremisesExtensionAttributes")},
 		{"entra_device", "/v1.0/devices/" + id, "registeredOwners($select=" + strings.Join(entraUsers.brief, ",") + ")",
 			append(slices.Clone(entraDevices.brief), "operatingSystemVersion", "isCompliant", "isManaged", "onPremisesSyncEnabled", "onPremisesSecurityIdentifier")},
 	} {
@@ -393,5 +393,28 @@ func TestUserRelations(t *testing.T) {
 		if got := r.URL.Path + " " + r.URL.Query().Get("$select"); got != want[i] {
 			t.Errorf("request %d: %s", i, got)
 		}
+	}
+}
+
+// laps selects metadata only, never credentials, and refuses fields, the
+// one way to ask Graph for the passwords.
+func TestLAPSNeverSelectsPasswords(t *testing.T) {
+	cs, seen := entraSession(t, nil, func(*http.Request) string { return `{"value":[]}` })
+	for _, args := range []map[string]any{{"action": "laps"}, {"action": "laps", "id": "00000000-0000-0000-0000-00000000000d"}} {
+		if out, isErr := call(t, cs, "entra_device", args); isErr {
+			t.Fatalf("%v: %v", args, out)
+		}
+	}
+	for _, r := range seen() {
+		if sel := r.URL.Query().Get("$select"); sel != "id,deviceName,lastBackupDateTime,refreshDateTime" || !strings.HasPrefix(r.URL.Path, "/v1.0/directory/deviceLocalCredentials") {
+			t.Errorf("request %s", r.URL)
+		}
+	}
+	n := len(seen())
+	if _, isErr := call(t, cs, "entra_device", map[string]any{"action": "laps", "fields": []string{"credentials"}}); !isErr {
+		t.Error("laps with fields was not refused")
+	}
+	if len(seen()) != n {
+		t.Error("laps with fields reached Graph")
 	}
 }

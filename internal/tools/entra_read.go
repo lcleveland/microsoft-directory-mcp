@@ -39,7 +39,7 @@ var (
 	}.curated("onPremisesSamAccountName", "onPremisesSecurityIdentifier", "onPremisesLastSyncDateTime", "jobTitle", "department", "assignedLicenses", "signInActivity", "lastPasswordChangeDateTime")
 	entraGroups = entraKind{path: "/v1.0/groups", searchable: true, typ: "#microsoft.graph.group",
 		brief: []string{"id", "displayName", "mail", "securityEnabled", "mailEnabled", "groupTypes", "onPremisesSyncEnabled"},
-	}.curated("description", "membershipRule", "isAssignableToRole", "onPremisesSecurityIdentifier")
+	}.curated("description", "membershipRule", "isAssignableToRole", "onPremisesSecurityIdentifier", "onPremisesExtensionAttributes")
 	entraDevices = entraKind{path: "/v1.0/devices", typ: "#microsoft.graph.device", expand: "registeredOwners($select=" + strings.Join(entraUsers.brief, ",") + ")",
 		brief: []string{"id", "deviceId", "displayName", "operatingSystem", "accountEnabled", "trustType", "approximateLastSignInDateTime"},
 	}.curated("operatingSystemVersion", "isCompliant", "isManaged", "onPremisesSyncEnabled", "onPremisesSecurityIdentifier")
@@ -56,6 +56,12 @@ var (
 	intuneAutopilot = entraKind{path: "/v1.0/deviceManagement/windowsAutopilotDeviceIdentities",
 		brief: []string{"id", "serialNumber", "manufacturer", "model", "groupTag", "enrollmentState", "lastContactedDateTime",
 			"azureActiveDirectoryDeviceId", "managedDeviceId"}}
+
+	// entraLAPS is Windows LAPS backup metadata. Its brief never names
+	// credentials, the one property holding the passwords: Graph returns it
+	// only when $select asks for it.
+	entraLAPS = entraKind{path: "/v1.0/directory/deviceLocalCredentials",
+		brief: []string{"id", "deviceName", "lastBackupDateTime", "refreshDateTime"}}.curated()
 
 	// directoryObjects selects the union of the briefs, for relations whose
 	// members are of mixed kinds; each comes back as its own kind's brief.
@@ -426,6 +432,15 @@ func (d Deps) apiGet(ctx context.Context, in entraAPIIn) (map[string]any, error)
 	return out, nil
 }
 
+// laps lists or reads LAPS backup metadata. fields is refused: it is the
+// only way a caller could $select credentials.
+func laps(d Deps, ctx context.Context, in entraIn) (map[string]any, error) {
+	if len(in.Fields) > 0 {
+		return nil, errors.New("laps returns backup metadata only and takes no fields; LAPS passwords are never returned")
+	}
+	return listOrGet(entraLAPS)(d, ctx, in)
+}
+
 // secretPaths are path fragments, lowercased without slashes, that read
 // recovery keys or local admin passwords.
 var secretPaths = []string{"bitlockerrecoverykeys", "devicelocalcredentials", "getfilevaultkey"}
@@ -457,7 +472,8 @@ func init() {
 				"(best effort per Microsoft: null does not mean never used). registration: the user's MFA and SSPR "+
 				"registration details (P1); without id, every user's as briefs (id, userPrincipalName, userDisplayName, "+
 				"userType, isAdmin, isMfaRegistered, isMfaCapable, isSsprRegistered, isPasswordlessCapable, methodsRegistered, "+
-				"lastUpdatedDateTime), filtered on those, e.g. isMfaRegistered eq false."+counterpartDoc, entraUserDoc,
+				"lastUpdatedDateTime), filtered on those, e.g. isMfaRegistered eq false. sponsor_of: the users and groups "+
+				"the user sponsors (guest governance), as briefs of their own kind."+counterpartDoc, entraUserDoc,
 			entraAction{Action{Name: "search", Perms: userRead}, entraSearch(entraUsers)},
 			entraAction{Action{Name: "get", Perms: userRead}, Deps.userGet},
 			entraAction{Action{Name: "member_of", Perms: groupRead}, func(d Deps, ctx context.Context, in entraIn) (map[string]any, error) {
@@ -480,6 +496,7 @@ func init() {
 			}},
 			entraAction{Action{Name: "auth_methods", Perms: []string{"UserAuthenticationMethod.Read.All"}}, related(entraUsers, "/authentication/methods", nil)},
 			entraAction{Action{Name: "registration", Perms: []string{"AuditLog.Read.All"}, Licence: "P1"}, Deps.registration},
+			entraAction{Action{Name: "sponsor_of", Perms: userRead}, related(entraUsers, "/sponsorOf", directoryObjects)},
 			entraAccountState("disable"), entraAccountState("enable"), entraAccountState("revoke_sessions"),
 			entraResetPassword, entraIssueTAP, entraDeleteAuthMethod,
 			entraCreate(entraUsers), entraEdit(entraUsers), entraManager("set_manager"), entraManager("remove_manager"),
@@ -489,7 +506,7 @@ func init() {
 		entraTool("entra_group", "identity", "Entra ID groups",
 			"Groups of the tenant. search: list groups as briefs (id, displayName, mail, securityEnabled, mailEnabled, "+
 				"groupTypes, onPremisesSyncEnabled). get: one group by object id, with description, membershipRule, "+
-				"isAssignableToRole, memberCount and ownerCount, but not its members. members: the group's members as "+
+				"isAssignableToRole, onPremisesExtensionAttributes (extensionAttribute1-15 of a group synced from AD), memberCount and ownerCount, but not its members. members: the group's members as "+
 				"briefs of their own kind (@odata.type says which); transitive=true lists every nested member instead. "+
 				"owners: the group's owners."+counterpartDoc, entraGroupDoc,
 			entraAction{Action{Name: "search", Perms: groupRead}, entraSearch(entraGroups)},
@@ -511,7 +528,9 @@ func init() {
 				"with OS version, isCompliant, isManaged, onPremisesSyncEnabled and registeredOwners. owners: the device's "+
 				"registered owners. managed_search: Intune managed devices as briefs (id, deviceName, operatingSystem, "+
 				"osVersion, complianceState, lastSyncDateTime, userPrincipalName); filter, not query. managed_get: one "+
-				"Intune managed device by its Intune id, every property (encryption, ownership, serial number and more)."+counterpartDoc, entraDeviceDoc,
+				"Intune managed device by its Intune id, every property (encryption, ownership, serial number and more). laps: "+
+				"Windows LAPS backup metadata (id: the device's deviceId, deviceName, lastBackupDateTime, refreshDateTime); with id, "+
+				"one device's; filter e.g. deviceName eq 'PC1'. Never the passwords, and it takes no fields."+counterpartDoc, entraDeviceDoc,
 			entraAction{Action{Name: "search", Perms: deviceRead}, entraSearch(entraDevices)},
 			entraAction{Action{Name: "get", Perms: deviceRead}, func(d Deps, ctx context.Context, in entraIn) (map[string]any, error) {
 				return d.entraGetJoined(ctx, joinDevice, in)
@@ -519,6 +538,8 @@ func init() {
 			entraAction{Action{Name: "owners", Perms: deviceRead}, related(entraDevices, "/registeredOwners", directoryObjects)},
 			entraAction{Action{Name: "managed_search", Perms: intuneRead, Licence: "Intune"}, entraSearch(entraManaged)},
 			entraAction{Action{Name: "managed_get", Perms: intuneRead, Licence: "Intune"}, entraGet(entraManaged)},
+			// ReadBasic only: the Read.All scope is the one that unlocks passwords, so a token holding just it keeps laps hidden.
+			entraAction{Action{Name: "laps", Perms: []string{"DeviceLocalCredential.ReadBasic.All"}}, laps},
 			entraDelete(entraDevices), entraDeviceState("disable"), entraDeviceState("enable"),
 			intuneAction("sync"), intuneAction("reboot"), intuneAction("retire"), intuneAction("wipe"),
 		),

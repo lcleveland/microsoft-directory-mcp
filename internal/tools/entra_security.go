@@ -32,6 +32,9 @@ var (
 		sub:   map[string][]string{"status": {"errorCode"}, "location": locationBrief}}
 	entraRiskyUsers = logKind{path: "/v1.0/identityProtection/riskyUsers", licence: "P2",
 		brief: []string{"id", "userPrincipalName", "riskLevel", "riskState", "riskLastUpdatedDateTime"}}
+	// Workload identities: needs Workload Identities Premium, not P2.
+	entraRiskySPs = logKind{path: "/v1.0/identityProtection/riskyServicePrincipals", licence: "Workload Identities Premium",
+		brief: []string{"id", "appId", "displayName", "servicePrincipalType", "riskLevel", "riskState", "riskLastUpdatedDateTime"}}
 	entraRiskDetections = logKind{path: "/v1.0/identityProtection/riskDetections", licence: "P2",
 		brief: []string{"id", "detectedDateTime", "riskEventType", "riskLevel", "riskState", "userPrincipalName", "ipAddress", "location"},
 		sub:   map[string][]string{"location": locationBrief}}
@@ -154,11 +157,15 @@ func init() {
 			"Identity Protection; needs P2. risky_users: users at risk as briefs (id, userPrincipalName, "+
 				"riskLevel, riskState, riskLastUpdatedDateTime); filter e.g. riskState eq 'atRisk'. risk_detections: risk "+
 				"events as briefs (id, detectedDateTime, riskEventType, riskLevel, riskState, userPrincipalName, ipAddress, "+
-				"location); filter on userId, riskEventType or detectedDateTime. Graph allows Identity Protection about 1 "+
+				"location); filter on userId, riskEventType or detectedDateTime. risky_service_principals: service principals "+
+				"at risk as briefs (id, appId, displayName, servicePrincipalType, riskLevel, riskState, riskLastUpdatedDateTime); "+
+				"needs Workload Identities Premium rather than P2. Graph allows Identity Protection about 1 "+
 				"request per second per tenant, shared by every app; keep filters narrow.",
 			entraRiskDoc,
 			entraAction{Action{Name: "risky_users", Perms: []string{"IdentityRiskyUser.Read.All", "IdentityRiskyUser.ReadWrite.All"}, Licence: "P2"}, entraRiskyUsers.search},
 			entraAction{Action{Name: "risk_detections", Perms: []string{"IdentityRiskEvent.Read.All"}, Licence: "P2"}, entraRiskDetections.search},
+			entraAction{Action{Name: "risky_service_principals", Perms: []string{"IdentityRiskyServicePrincipal.Read.All", "IdentityRiskyServicePrincipal.ReadWrite.All"}},
+				entraRiskySPs.search},
 			entraRiskAction("confirm_compromised"), entraRiskAction("dismiss"),
 		),
 		entraTool("entra_defender", "security", "Microsoft Defender XDR incidents and alerts",

@@ -572,13 +572,13 @@ let
     assert entra["password_writeback"] == {"value": "off", "source": "operator-declared"}, entra
     hidden = {h["tool"] + " " + h["action"]: h["reason"] for h in entra["hidden_actions"]}
     # The token has no Group.* or Device.* write permission: those entra-objects and entra-delete writes are hidden.
-    # Nor Security*, ServiceHealth/ServiceMessage, DeviceManagementConfiguration/ServiceConfig or Directory.Read.All.
-    assert sorted(hidden) == ["entra_defender alerts", "entra_defender incidents", "entra_device delete",
+    # Nor Security*, ServiceHealth/ServiceMessage, DeviceManagementConfiguration/ServiceConfig, DeviceLocalCredential, IdentityRiskyServicePrincipal or Directory.Read.All.
+    assert sorted(hidden) == ["entra_defender alerts", "entra_defender incidents", "entra_device delete", "entra_device laps",
                               "entra_group create", "entra_group delete", "entra_group edit", "entra_group restore",
                               "entra_health issues", "entra_health messages", "entra_health services",
                               "entra_intune autopilot", "entra_intune compliance", "entra_intune config_profiles",
                               "entra_policy auth_methods_policy", "entra_policy conditional_access", "entra_policy named_locations", "entra_policy security_defaults",
-                              "entra_risk risk_detections", "entra_risk risky_users", "entra_role eligibility", "entra_signin search",
+                              "entra_risk risk_detections", "entra_risk risky_service_principals", "entra_risk risky_users", "entra_role active", "entra_role eligibility", "entra_signin search",
                               "entra_user app_assignments", "entra_user auth_methods", "entra_user registration"], sorted(hidden)
     # AuditLog.Read.All is granted: sign-ins are hidden for the licence alone.
     assert hidden["entra_signin search"] == "licence: needs P1", hidden

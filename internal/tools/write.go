@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"crypto/rand"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -17,6 +18,7 @@ import (
 	"time"
 
 	"github.com/go-ldap/ldap/v3"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/lcleveland/microsoft-directory-mcp/internal/ad"
 )
@@ -33,6 +35,54 @@ type writeIn struct {
 }
 
 var errReason = errors.New("reason is required for writes: say why, it is recorded in the audit log")
+
+// confirmInClient asks the person in the client to allow a write, when the
+// client supports elicitation; a client without it gets the writes as before.
+// On protocol 2026-07-28 the server may not send a request mid-call, so the
+// question goes back as an input-required result (MRTR) and the client
+// retries with the answer; ask is that result, to be returned as is.
+func confirmInClient(ctx context.Context, req *mcp.CallToolRequest, tool, action string, in any) (ask *mcp.CallToolResult, err error) {
+	if req == nil || req.Session == nil {
+		return nil, nil
+	}
+	if req.Params != nil && req.Params.InputResponses != nil {
+		res, _ := req.Params.InputResponses[confirmID].(*mcp.ElicitResult)
+		return nil, personAllowed(res)
+	}
+	if ip := req.Session.InitializeParams(); ip == nil || ip.Capabilities == nil || ip.Capabilities.Elicitation == nil {
+		return nil, nil
+	}
+	var f struct{ ID, DN, Path, UPN, Name, Reason string }
+	b, _ := json.Marshal(in)
+	_ = json.Unmarshal(b, &f)
+	q := &mcp.ElicitParams{Message: fmt.Sprintf("Allow %s %s on %s?\nReason: %s", tool, action,
+		cmp.Or(f.ID, f.DN, f.Path, f.UPN, f.Name, "(no target)"), strings.TrimSpace(f.Reason)),
+		RequestedSchema: map[string]any{"type": "object", "properties": map[string]any{}}}
+	res, err := req.Session.Elicit(ctx, q)
+	// shortcut: the SDK has no exported negotiated version or sentinel error, so its message tells the
+	// MRTR case apart; switch to a version check if go-sdk exports one.
+	if err != nil && strings.Contains(err.Error(), "InputRequests") {
+		return &mcp.CallToolResult{InputRequests: mcp.InputRequestMap{confirmID: q}}, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("could not ask for confirmation in the client (%w); nothing was changed", err)
+	}
+	return nil, personAllowed(res)
+}
+
+const confirmID = "confirm_write"
+
+// personAllowed refuses unless the person accepted.
+func personAllowed(res *mcp.ElicitResult) error {
+	if res == nil || res.Action != "accept" {
+		action := "no answer"
+		if res != nil {
+			action = res.Action
+		}
+		return fmt.Errorf("the person in the client did not allow it (%s); nothing was changed", action)
+	}
+	return nil
+}
 
 // audited is a write error the rails have logged already; any other error
 // of a write is logged as refused where every tool call passes (addActionTool).

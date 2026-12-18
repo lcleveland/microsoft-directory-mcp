@@ -36,15 +36,15 @@ Each tool takes an `action`, and its description lists the actions and their par
 | `entra_status` | token, cloud, sync state, declared writeback, the probe, visible and hidden actions | |
 | `entra_user` | search, get, member_of, direct_reports, app_assignments, devices, licenses, auth_methods, registration [P1] | disable, enable, revoke_sessions (entra-account-state); reset_password, issue_tap, delete_auth_method (entra-credentials); create, edit, set_manager, remove_manager (entra-objects); delete, restore (entra-delete); assign_license, remove_license, reprocess_licenses (entra-licenses) |
 | `entra_group` | search, get, members, owners | add_members, remove_members (entra-group-membership); create, edit (entra-objects); delete, restore (entra-delete) |
-| `entra_device` | search, get, owners, managed_search [Intune], managed_get [Intune] | disable, enable (entra-devices); delete (entra-delete); sync, reboot [Intune] (intune-device-actions); retire, wipe [Intune] (intune-retire-wipe) |
+| `entra_device` | search, get, owners, managed_search [Intune], managed_get [Intune], laps (backup metadata only) | disable, enable (entra-devices); delete (entra-delete); sync, reboot [Intune] (intune-device-actions); retire, wipe [Intune] (intune-retire-wipe) |
 | `entra_intune` | compliance, config_profiles, detected_apps, autopilot [Intune] | |
 | `entra_api` | get | patch of an allowlisted property (entra-objects); post, put and delete are always refused |
 | `entra_audit` | search | |
 | `entra_signin` | search [P1] | |
-| `entra_risk` | risky_users [P2], risk_detections [P2] | confirm_compromised, dismiss [P2] (entra-risk) |
+| `entra_risk` | risky_users [P2], risk_detections [P2], risky_service_principals [Workload ID] | confirm_compromised, dismiss [P2] (entra-risk) |
 | `entra_policy` | conditional_access, named_locations, auth_methods_policy, security_defaults | |
 | `entra_app` | search_sps, get_sp, search_apps, get_app, expiring_credentials | |
-| `entra_role` | definitions, assignments, eligibility [P2] | |
+| `entra_role` | definitions, assignments, eligibility [P2], active [P2], deleted_definitions | |
 | `entra_defender` | incidents, alerts [Defender] | |
 | `entra_license` | skus | |
 | `entra_org` | info | |
@@ -388,7 +388,7 @@ Each action needs any one of the permissions it accepts. This list covers every 
 
 | Permission | Used by |
 |---|---|
-| `User.Read.All` | `entra_user` search, get, licenses, direct_reports |
+| `User.Read.All` | `entra_user` search, get, licenses, direct_reports, sponsor_of |
 | `Directory.Read.All` | `entra_user app_assignments` (no narrower permission reads a user's app role assignments) |
 | `GroupMember.Read.All` | `entra_group` reads, `entra_user member_of` |
 | `Device.Read.All` | `entra_device` search, get, owners; `entra_user devices` |
@@ -398,15 +398,18 @@ Each action needs any one of the permissions it accepts. This list covers every 
 | `UserAuthenticationMethod.Read.All` | `entra_user auth_methods` |
 | `AuditLog.Read.All` | `entra_audit`, `entra_signin` [P1], `entra_user registration` (one user, or the tenant-wide report) [P1], and `signInActivity` on user gets [P1] |
 | `IdentityRiskyUser.Read.All`, `IdentityRiskEvent.Read.All` | `entra_risk` reads [P2] |
+| `IdentityRiskyServicePrincipal.Read.All` | `entra_risk risky_service_principals` [Workload ID] |
+| `RoleAssignmentSchedule.Read.Directory` (or `RoleManagement.Read.Directory`) | `entra_role active` [P2] |
+| `DeviceLocalCredential.ReadBasic.All` | `entra_device laps`: backup times only. Grant ReadBasic, not `DeviceLocalCredential.Read.All`, which reads the passwords; laps stays hidden without ReadBasic |
 | `SecurityIncident.Read.All`, `SecurityAlert.Read.All` | `entra_defender` incidents; alerts [Defender] |
 | `Policy.Read.All`, `Policy.Read.AuthenticationMethod` | `entra_policy` |
 | `Application.Read.All` | `entra_app` |
-| `RoleManagement.Read.Directory` | `entra_role` definitions, assignments, eligibility [P2]; the protected-target check before every user write |
+| `RoleManagement.Read.Directory` | `entra_role` definitions, assignments, deleted_definitions, eligibility and active [P2]; the protected-target check before every user write |
 | `LicenseAssignment.Read.All` | `entra_license skus`; the probe's licence check |
 | `Organization.Read.All` | `entra_org`, `entra_status` |
 | `ServiceHealth.Read.All`, `ServiceMessage.Read.All` | `entra_health` services and issues; messages |
 
-`entra_api get` can reach any v1.0 or beta path, but only within what these permissions allow. Beta replies carry `_unstable`: Microsoft doesn't support beta in production and changes it without notice. Secret-bearing paths are refused: BitLocker recovery keys (`informationProtection/bitlocker/recoveryKeys`), Windows LAPS passwords (`directory/deviceLocalCredentials`) and Intune FileVault keys (`getFileVaultKey`), whatever the permissions. Likewise no `ad_*` tool returns LAPS passwords (`ms-Mcs-AdmPwd`, `msLAPS-Password`, `msLAPS-Encrypted*`), BitLocker recovery data (`msFVE-RecoveryPassword`, `msFVE-KeyPackage`) or `msTPM-OwnerInformation`, and a filter or `ad_api` attribute naming one is refused.
+`entra_api get` can reach any v1.0 or beta path, but only within what these permissions allow. Beta replies carry `_unstable`: Microsoft doesn't support beta in production and changes it without notice. Secret-bearing paths are refused: BitLocker recovery keys (`informationProtection/bitlocker/recoveryKeys`), Windows LAPS passwords (`directory/deviceLocalCredentials`; `entra_device laps` gives backup metadata, never the passwords) and Intune FileVault keys (`getFileVaultKey`), whatever the permissions. Likewise no `ad_*` tool returns LAPS passwords (`ms-Mcs-AdmPwd`, `msLAPS-Password`, `msLAPS-Encrypted*`), BitLocker recovery data (`msFVE-RecoveryPassword`, `msFVE-KeyPackage`) or `msTPM-OwnerInformation`, and a filter or `ad_api` attribute naming one is refused.
 
 ### Write permissions and the directory role
 
@@ -426,6 +429,8 @@ A write that can reach a user also needs `RoleManagement.Read.Directory` for the
 
 **Directory role: User Administrator at most.** For app-only calls, Graph requires a directory role on the service principal for sensitive writes, on top of the permission. Password reset needs User Administrator for any target. Assign User Administrator to the app's service principal only when `entra-credentials` is on. Every other write needs no role, because it only ever targets non-admins.
 
+**Confirmation in the client.** When the client supports MCP elicitation, every write first asks the person to allow it (tool, action, target and reason): over protocol 2026-07-28 as an input-required result the client answers and retries, on older protocols as an elicitation request. Declined, nothing is sent. A client without elicitation gets the writes as before, guarded by reason and confirm.
+
 Never assign Privileged Authentication Administrator. That role exists to act on admins, and the server refuses admins as targets.
 
 ### Licences
@@ -434,7 +439,8 @@ Never assign Privileged Authentication Administrator. That role exists to act on
 |---|---|
 | Entra ID Free | everything not listed below; directory audit keeps 7 days of data |
 | Entra ID P1 | sign-in logs, `signInActivity`, the registration report; audit keeps 30 days of data |
-| Entra ID P2 | `entra_risk` (reads and writes), PIM eligibility |
+| Entra ID P2 | `entra_risk` (reads and writes) except risky service principals, PIM eligibility and active assignments |
+| Workload Identities Premium | `entra_risk risky_service_principals`. The probe doesn't check it: without it, Graph refuses the call |
 | Microsoft Defender XDR (for example Defender for Endpoint P2, Business Premium or E5) | `entra_defender`. The probe doesn't check it: without it, Graph refuses the call |
 | Intune | `managed_search`, `managed_get`, `entra_intune`, and the sync, reboot, retire and wipe actions |
 

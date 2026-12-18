@@ -12,6 +12,8 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
 	"github.com/lcleveland/microsoft-directory-mcp/internal/config"
 	"github.com/lcleveland/microsoft-directory-mcp/internal/graph"
 )
@@ -299,7 +301,7 @@ func TestEntraAccountStateRegisters(t *testing.T) {
 	cs, _ := entraSession(t, nil, func(*http.Request) string { return `{}` }, "entra-account-state")
 	got := listed(t, cs)
 	for name, want := range map[string][]string{
-		"entra_user": {"search", "get", "member_of", "direct_reports", "app_assignments", "devices", "licenses", "auth_methods", "registration", "disable", "enable", "revoke_sessions"},
+		"entra_user": {"search", "get", "member_of", "direct_reports", "app_assignments", "devices", "licenses", "auth_methods", "registration", "sponsor_of", "disable", "enable", "revoke_sessions"},
 		"entra_api":  {"get", "post", "patch", "put", "delete"},
 	} {
 		if !slices.Equal(got[name], want) {
@@ -850,6 +852,59 @@ func TestIntuneActionsRegister(t *testing.T) {
 		cs, _ := entraSession(t, probe, func(*http.Request) string { return `{}` }, caps...)
 		if g := listed(t, cs)["entra_device"]; slices.ContainsFunc(g, func(a string) bool { return slices.Contains(actions, a) }) {
 			t.Errorf("%s: %v", name, g)
+		}
+	}
+}
+
+// A client that supports elicitation is asked before a write: declined, the
+// write is refused and nothing is sent; accepted, it goes ahead. Reads are
+// never asked about.
+func TestWriteConfirmedInClient(t *testing.T) {
+	for _, accept := range []bool{false, true} {
+		g, seen := graphStub(t, entraWriteStub(""))
+		cfg := &config.Config{ToolGroups: map[string]bool{}, Entra: &config.Entra{Cloud: "global"},
+			Capabilities: map[string]bool{"entra-account-state": true}}
+		for _, grp := range config.Groups {
+			cfg.ToolGroups[grp] = true
+		}
+		s := mcp.NewServer(&mcp.Implementation{Name: "t"}, nil)
+		Register(s, Deps{Config: cfg, Graph: g})
+		st, ct := mcp.NewInMemoryTransports()
+		ctx := context.Background()
+		if _, err := s.Connect(ctx, st, nil); err != nil {
+			t.Fatal(err)
+		}
+		var asked []string
+		cs, err := mcp.NewClient(&mcp.Implementation{Name: "c"}, &mcp.ClientOptions{
+			ElicitationHandler: func(_ context.Context, r *mcp.ElicitRequest) (*mcp.ElicitResult, error) {
+				asked = append(asked, r.Params.Message)
+				return &mcp.ElicitResult{Action: map[bool]string{true: "accept", false: "decline"}[accept]}, nil
+			}}).Connect(ctx, ct, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { cs.Close() })
+
+		call(t, cs, "entra_user", map[string]any{"action": "get", "id": u1})
+		if len(asked) != 0 {
+			t.Fatalf("a read was confirmed: %v", asked)
+		}
+		before := len(seen())
+		out, isErr := call(t, cs, "entra_user", map[string]any{"action": "disable", "id": u1, "reason": "test"})
+		if len(asked) != 1 || !strings.Contains(asked[0], "entra_user disable on "+u1) || !strings.Contains(asked[0], "Reason: test") {
+			t.Fatalf("asked %q", asked)
+		}
+		writes := 0
+		for _, r := range seen()[before:] {
+			if r.Method != http.MethodGet {
+				writes++
+			}
+		}
+		if accept && (isErr || writes == 0) {
+			t.Errorf("accepted: isErr %v, %d writes: %v", isErr, writes, out)
+		}
+		if !accept && (!isErr || writes != 0) {
+			t.Errorf("declined: isErr %v, %d writes: %v", isErr, writes, out)
 		}
 	}
 }
