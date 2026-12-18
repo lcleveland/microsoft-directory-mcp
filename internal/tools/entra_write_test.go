@@ -856,55 +856,115 @@ func TestIntuneActionsRegister(t *testing.T) {
 	}
 }
 
-// A client that supports elicitation is asked before a write: declined, the
-// write is refused and nothing is sent; accepted, it goes ahead. Reads are
-// never asked about.
+// confirmSession is a client session of the real roster with
+// entra-account-state on, over a server limited to versions (nil: all), and
+// the number of writes the Graph stub has seen.
+func confirmSession(t *testing.T, versions []string, opts *mcp.ClientOptions) (*mcp.ClientSession, func() int) {
+	t.Helper()
+	g, seen := graphStub(t, entraWriteStub(""))
+	cfg := &config.Config{ToolGroups: map[string]bool{}, Entra: &config.Entra{Cloud: "global"},
+		Capabilities: map[string]bool{"entra-account-state": true}}
+	for _, grp := range config.Groups {
+		cfg.ToolGroups[grp] = true
+	}
+	s := mcp.NewServer(&mcp.Implementation{Name: "t"}, &mcp.ServerOptions{SupportedProtocolVersions: versions})
+	Register(s, Deps{Config: cfg, Graph: g})
+	st, ct := mcp.NewInMemoryTransports()
+	ctx := context.Background()
+	if _, err := s.Connect(ctx, st, nil); err != nil {
+		t.Fatal(err)
+	}
+	cs, err := mcp.NewClient(&mcp.Implementation{Name: "c"}, opts).Connect(ctx, ct, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { cs.Close() })
+	return cs, func() int {
+		n := 0
+		for _, r := range seen() {
+			if r.Method != http.MethodGet {
+				n++
+			}
+		}
+		return n
+	}
+}
+
+// A client that supports elicitation is asked before a write, over the
+// current protocol (MRTR, the SDK client answering and retrying itself) and
+// over 2025-11-25 (an elicitation request): declined, the write is refused
+// and nothing is sent; accepted, it goes ahead. Reads are never asked about.
 func TestWriteConfirmedInClient(t *testing.T) {
-	for _, accept := range []bool{false, true} {
-		g, seen := graphStub(t, entraWriteStub(""))
-		cfg := &config.Config{ToolGroups: map[string]bool{}, Entra: &config.Entra{Cloud: "global"},
-			Capabilities: map[string]bool{"entra-account-state": true}}
-		for _, grp := range config.Groups {
-			cfg.ToolGroups[grp] = true
+	for _, versions := range [][]string{nil, {"2025-11-25"}} {
+		for _, accept := range []bool{false, true} {
+			var asked []string
+			cs, writes := confirmSession(t, versions, &mcp.ClientOptions{
+				ElicitationHandler: func(_ context.Context, r *mcp.ElicitRequest) (*mcp.ElicitResult, error) {
+					asked = append(asked, r.Params.Message)
+					return &mcp.ElicitResult{Action: map[bool]string{true: "accept", false: "decline"}[accept]}, nil
+				}})
+			call(t, cs, "entra_user", map[string]any{"action": "get", "id": u1})
+			if len(asked) != 0 {
+				t.Fatalf("%v: a read was confirmed: %v", versions, asked)
+			}
+			out, isErr := call(t, cs, "entra_user", map[string]any{"action": "disable", "id": u1, "reason": "test"})
+			if len(asked) != 1 || !strings.Contains(asked[0], "entra_user disable on "+u1) || !strings.Contains(asked[0], "Reason: test") {
+				t.Fatalf("%v: asked %q", versions, asked)
+			}
+			if accept && (isErr || writes() == 0) {
+				t.Errorf("%v accepted: isErr %v, %d writes: %v", versions, isErr, writes(), out)
+			}
+			if !accept && (!isErr || writes() != 0) {
+				t.Errorf("%v declined: isErr %v, %d writes: %v", versions, isErr, writes(), out)
+			}
 		}
-		s := mcp.NewServer(&mcp.Implementation{Name: "t"}, nil)
-		Register(s, Deps{Config: cfg, Graph: g})
-		st, ct := mcp.NewInMemoryTransports()
-		ctx := context.Background()
-		if _, err := s.Connect(ctx, st, nil); err != nil {
-			t.Fatal(err)
-		}
-		var asked []string
-		cs, err := mcp.NewClient(&mcp.Implementation{Name: "c"}, &mcp.ClientOptions{
-			ElicitationHandler: func(_ context.Context, r *mcp.ElicitRequest) (*mcp.ElicitResult, error) {
-				asked = append(asked, r.Params.Message)
-				return &mcp.ElicitResult{Action: map[bool]string{true: "accept", false: "decline"}[accept]}, nil
-			}}).Connect(ctx, ct, nil)
+	}
+}
+
+// An approval binds the exact call and is single-use: a retry with other
+// arguments, a replayed approval, or no or forged request state is refused
+// and sends nothing; the matching retry goes ahead.
+func TestWriteApprovalBound(t *testing.T) {
+	cs, writes := confirmSession(t, nil, &mcp.ClientOptions{
+		Capabilities:   &mcp.ClientCapabilities{Elicitation: &mcp.ElicitationCapabilities{}},
+		MultiRoundTrip: &mcp.MultiRoundTripOptions{Disabled: true}})
+	ctx := context.Background()
+	args := map[string]any{"action": "disable", "id": u1, "reason": "test"}
+	res, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: "entra_user", Arguments: args})
+	if err != nil || !res.NeedsInput() || res.RequestState == "" {
+		t.Fatalf("first call: %v, %+v", err, res)
+	}
+	state := res.RequestState
+	accept := mcp.InputResponseMap{confirmID: &mcp.ElicitResult{Action: "accept"}}
+	retry := func(args map[string]any, state string) bool {
+		res, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: "entra_user", Arguments: args, InputResponses: accept, RequestState: state})
 		if err != nil {
 			t.Fatal(err)
 		}
-		t.Cleanup(func() { cs.Close() })
-
-		call(t, cs, "entra_user", map[string]any{"action": "get", "id": u1})
-		if len(asked) != 0 {
-			t.Fatalf("a read was confirmed: %v", asked)
+		return res.IsError
+	}
+	for name, a := range map[string]map[string]any{
+		"other reason": {"action": "disable", "id": u1, "reason": "other"},
+		"other target": {"action": "disable", "id": u2, "reason": "test"},
+		"other action": {"action": "enable", "id": u1, "reason": "test"},
+	} {
+		if !retry(a, state) {
+			t.Errorf("%s: accepted", name)
 		}
-		before := len(seen())
-		out, isErr := call(t, cs, "entra_user", map[string]any{"action": "disable", "id": u1, "reason": "test"})
-		if len(asked) != 1 || !strings.Contains(asked[0], "entra_user disable on "+u1) || !strings.Contains(asked[0], "Reason: test") {
-			t.Fatalf("asked %q", asked)
+	}
+	for name, s := range map[string]string{"no state": "", "forged state": "AAAA"} {
+		if !retry(args, s) {
+			t.Errorf("%s: accepted", name)
 		}
-		writes := 0
-		for _, r := range seen()[before:] {
-			if r.Method != http.MethodGet {
-				writes++
-			}
-		}
-		if accept && (isErr || writes == 0) {
-			t.Errorf("accepted: isErr %v, %d writes: %v", isErr, writes, out)
-		}
-		if !accept && (!isErr || writes != 0) {
-			t.Errorf("declined: isErr %v, %d writes: %v", isErr, writes, out)
-		}
+	}
+	if n := writes(); n != 0 {
+		t.Fatalf("%d writes before the matching retry", n)
+	}
+	if retry(args, state) || writes() == 0 {
+		t.Fatalf("matching retry refused, %d writes", writes())
+	}
+	n := writes()
+	if !retry(args, state) || writes() != n {
+		t.Errorf("replayed approval accepted, %d writes", writes()-n)
 	}
 }

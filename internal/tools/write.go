@@ -3,7 +3,11 @@ package tools
 import (
 	"cmp"
 	"context"
+	"crypto/hmac"
 	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -15,6 +19,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/go-ldap/ldap/v3"
@@ -38,18 +43,23 @@ var errReason = errors.New("reason is required for writes: say why, it is record
 
 // confirmInClient asks the person in the client to allow a write, when the
 // client supports elicitation; a client without it gets the writes as before.
-// On protocol 2026-07-28 the server may not send a request mid-call, so the
-// question goes back as an input-required result (MRTR) and the client
-// retries with the answer; ask is that result, to be returned as is.
+// A request on protocol 2026-07-28 or later may not be answered with a
+// server request mid-call, so there the question goes back as an
+// input-required result (MRTR), ask, with a request state binding the
+// approval to this exact call; the client answers and retries. Older
+// sessions get an elicitation request.
 func confirmInClient(ctx context.Context, req *mcp.CallToolRequest, tool, action string, in any) (ask *mcp.CallToolResult, err error) {
-	if req == nil || req.Session == nil {
+	if req == nil || req.Session == nil || req.Params == nil {
 		return nil, nil
 	}
-	if req.Params != nil && req.Params.InputResponses != nil {
+	if req.Params.InputResponses != nil || req.Params.RequestState != "" {
+		if err := redeemApproval(req.Params.RequestState, tool, action, in); err != nil {
+			return nil, err
+		}
 		res, _ := req.Params.InputResponses[confirmID].(*mcp.ElicitResult)
 		return nil, personAllowed(res)
 	}
-	if ip := req.Session.InitializeParams(); ip == nil || ip.Capabilities == nil || ip.Capabilities.Elicitation == nil {
+	if c := req.ClientCapabilities(); c == nil || c.Elicitation == nil {
 		return nil, nil
 	}
 	var f struct{ ID, DN, Path, UPN, Name, Reason string }
@@ -58,19 +68,90 @@ func confirmInClient(ctx context.Context, req *mcp.CallToolRequest, tool, action
 	q := &mcp.ElicitParams{Message: fmt.Sprintf("Allow %s %s on %s?\nReason: %s", tool, action,
 		cmp.Or(f.ID, f.DN, f.Path, f.UPN, f.Name, "(no target)"), strings.TrimSpace(f.Reason)),
 		RequestedSchema: map[string]any{"type": "object", "properties": map[string]any{}}}
-	res, err := req.Session.Elicit(ctx, q)
-	// shortcut: the SDK has no exported negotiated version or sentinel error, so its message tells the
-	// MRTR case apart; switch to a version check if go-sdk exports one.
-	if err != nil && strings.Contains(err.Error(), "InputRequests") {
-		return &mcp.CallToolResult{InputRequests: mcp.InputRequestMap{confirmID: q}}, nil
+	// The per-request _meta version is stamped only by clients speaking 2026-07-28 or later, and is the
+	// negotiated one; req.ProtocolVersion() falls back to the version the client asked for, which a
+	// server may have negotiated down.
+	if v, _ := req.Params.GetMeta()[mcp.MetaKeyProtocolVersion].(string); v >= "2026-07-28" {
+		return &mcp.CallToolResult{InputRequests: mcp.InputRequestMap{confirmID: q}, RequestState: issueApproval(tool, action, in)}, nil
 	}
+	res, err := req.Session.Elicit(ctx, q)
 	if err != nil {
 		return nil, fmt.Errorf("could not ask for confirmation in the client (%w); nothing was changed", err)
 	}
 	return nil, personAllowed(res)
 }
 
-const confirmID = "confirm_write"
+const (
+	confirmID   = "confirm_write"
+	approvalTTL = 10 * time.Minute
+)
+
+// approvalKey signs request states; per process, so a restart voids
+// pending approvals.
+var approvalKey = func() []byte {
+	k := make([]byte, 32)
+	if _, err := rand.Read(k); err != nil {
+		panic(err)
+	}
+	return k
+}()
+
+// spentApprovals holds the nonces of redeemed approvals until they expire.
+var spentApprovals = struct {
+	sync.Mutex
+	m map[string]time.Time
+}{m: map[string]time.Time{}}
+
+// approvalMAC signs head (nonce and issue time) with the call: tool, action
+// and every argument, reason included, as JSON (struct fields in order, map
+// keys sorted).
+func approvalMAC(head []byte, tool, action string, in any) []byte {
+	args, _ := json.Marshal(in)
+	h := hmac.New(sha256.New, approvalKey)
+	h.Write(head)
+	h.Write([]byte(tool + "\x00" + action + "\x00"))
+	h.Write(args)
+	return h.Sum(nil)
+}
+
+// issueApproval is the request state for one approval of this call.
+func issueApproval(tool, action string, in any) string {
+	head := make([]byte, 24)
+	if _, err := rand.Read(head[:16]); err != nil {
+		panic(err)
+	}
+	binary.BigEndian.PutUint64(head[16:], uint64(time.Now().Unix()))
+	return base64.RawURLEncoding.EncodeToString(append(head, approvalMAC(head, tool, action, in)...))
+}
+
+// redeemApproval accepts state once, for the call it was issued for, within
+// approvalTTL.
+func redeemApproval(state, tool, action string, in any) error {
+	raw, err := base64.RawURLEncoding.DecodeString(state)
+	if err != nil || len(raw) != 24+sha256.Size {
+		return errors.New("the confirmation answer carries no valid request state; nothing was changed. Call again to be asked")
+	}
+	head := raw[:24]
+	if !hmac.Equal(raw[24:], approvalMAC(head, tool, action, in)) {
+		return errors.New("the confirmation was given for a different call (tool, action, arguments or reason changed); nothing was changed. Call again to be asked")
+	}
+	issued := time.Unix(int64(binary.BigEndian.Uint64(head[16:])), 0)
+	if time.Since(issued) > approvalTTL {
+		return errors.New("the confirmation has expired; nothing was changed. Call again to be asked")
+	}
+	spentApprovals.Lock()
+	defer spentApprovals.Unlock()
+	for n, t := range spentApprovals.m {
+		if time.Since(t) > approvalTTL {
+			delete(spentApprovals.m, n)
+		}
+	}
+	if _, used := spentApprovals.m[string(head[:16])]; used {
+		return errors.New("the confirmation was already used; nothing was changed. Call again to be asked")
+	}
+	spentApprovals.m[string(head[:16])] = issued
+	return nil
+}
 
 // personAllowed refuses unless the person accepted.
 func personAllowed(res *mcp.ElicitResult) error {

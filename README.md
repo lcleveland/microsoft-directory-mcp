@@ -429,7 +429,7 @@ A write that can reach a user also needs `RoleManagement.Read.Directory` for the
 
 **Directory role: User Administrator at most.** For app-only calls, Graph requires a directory role on the service principal for sensitive writes, on top of the permission. Password reset needs User Administrator for any target. Assign User Administrator to the app's service principal only when `entra-credentials` is on. Every other write needs no role, because it only ever targets non-admins.
 
-**Confirmation in the client.** When the client supports MCP elicitation, every write first asks the person to allow it (tool, action, target and reason): over protocol 2026-07-28 as an input-required result the client answers and retries, on older protocols as an elicitation request. Declined, nothing is sent. A client without elicitation gets the writes as before, guarded by reason and confirm.
+**Confirmation in the client.** When the client supports MCP elicitation, every write first asks the person to allow it (tool, action, target and reason): over protocol 2026-07-28 as an input-required result the client answers and retries, on older protocols as an elicitation request. The retry's request state is signed with a per-process key over the tool, action and every argument including the reason: an approval works once, within 10 minutes, for that exact call, and a restart voids pending ones. Declined, nothing is sent. A client without elicitation gets the writes as before, guarded by reason and confirm.
 
 Never assign Privileged Authentication Administrator. That role exists to act on admins, and the server refuses admins as targets.
 
