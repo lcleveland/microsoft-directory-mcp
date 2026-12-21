@@ -787,8 +787,12 @@ func entraObjectsDoc(col string, visible []string) []string {
 	}
 	if slices.Contains(visible, "delete") {
 		kept := "kept 30 days in deleted items"
-		if col == "groups" {
-			kept = "a security group for good, a Microsoft 365 group kept 30 days in deleted items"
+		switch col {
+		case "groups":
+			kept = "security and Microsoft 365 groups are kept 30 days in deleted items; distribution groups are deleted for good"
+		case "devices":
+			// Device restore exists only in beta (Nov 2026); v1.0 deletedItems has no devices.
+			kept = "deleted for good: v1.0 has no device restore"
 		}
 		says = append(says, "delete deletes it, with confirm: "+kept+" (entra-delete)")
 	}
