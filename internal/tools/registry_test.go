@@ -417,11 +417,16 @@ func TestWritesOnlyOnWriteTools(t *testing.T) {
 			t.Errorf("%s has a write action but is not named *_write: %v", name, actions)
 		}
 	}
+	var reads []string
 	for _, tl := range res.Tools {
 		if ro := tl.Annotations != nil && tl.Annotations.ReadOnlyHint; ro == strings.HasSuffix(tl.Name, "_write") {
 			t.Errorf("%s: ReadOnlyHint %v", tl.Name, ro)
 		}
+		if !strings.HasSuffix(tl.Name, "_write") {
+			reads = append(reads, tl.Name)
+		}
 	}
+	checkReadTools(t, reads)
 	if nWrite == 0 {
 		t.Error("no *_write tool registered with every capability on")
 	}

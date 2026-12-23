@@ -235,21 +235,28 @@ in
       || throw "cli-only: package not installed";
     pkgs.runCommand "microsoft-directory-mcp-cli-only" { } "touch $out";
 
-  # The Claude Code drop-in allows the read tools and asks before every *_write tool, under serverName.
+  # The Claude Code drop-in allows the read tools by name, under serverName; *_write tools are left to prompt.
   module-claude-code =
     let
       file = "claude-code/managed-settings.d/microsoft-directory-mcp.json";
-      on = (evalModule (base { claudeCode.serverName = "ms"; })).config;
-      off = (evalModule (base { claudeCode.permissions = false; })).config;
+      on =
+        (evalModule (base {
+          claudeCode.serverName = "ms";
+        })).config;
+      off =
+        (evalModule (base {
+          claudeCode.permissions = false;
+        })).config;
       cli = (evalModule { services.microsoft-directory-mcp.installCli = true; }).config;
       want = {
         permissions = {
-          allow = [ "mcp__ms__*" ];
-          ask = [ "mcp__ms__*_write" ];
+          allow = map (t: "mcp__ms__${t}") (lib.importJSON ../internal/tools/claude_read_tools.json);
         };
       };
     in
-    assert builtins.fromJSON on.environment.etc.${file}.text == want || throw "claude-code: ${on.environment.etc.${file}.text}";
+    assert
+      builtins.fromJSON on.environment.etc.${file}.text == want
+      || throw "claude-code: ${on.environment.etc.${file}.text}";
     assert !(off.environment.etc ? ${file}) || throw "claude-code: installed with permissions off";
     # a stdio-only workstation (installCli) is a Claude Code client too
     assert cli.environment.etc ? ${file} || throw "claude-code: missing with installCli only";
@@ -279,7 +286,9 @@ in
     envs=$(echo "$help" | grep -oE 'MSDIR_[A-Z_]+' | sort -u)
     [ -n "$flags" ] && [ -n "$envs" ] || { echo "no flags or env vars parsed from --help:"; echo "$help"; exit 1; }
     for f in $flags $envs ${
-      lib.escapeShellArgs (map (o: lib.concatStringsSep "." (lib.drop 2 o.loc)) (lib.collect lib.isOption opts))
+      lib.escapeShellArgs (
+        map (o: lib.concatStringsSep "." (lib.drop 2 o.loc)) (lib.collect lib.isOption opts)
+      )
     }; do
       grep -qF -- "\`$f\`" ${self}/README.md || { echo "README.md does not document $f"; exit 1; }
     done

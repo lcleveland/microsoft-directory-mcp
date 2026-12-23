@@ -208,7 +208,7 @@ The module:
 | `http.addr`, `http.path` | `--addr`, `--path` | `127.0.0.1:8235`, `/mcp` |
 | `http.authTokenFile` | `--http-auth-token-file` | none; required for a non-loopback `addr` |
 | `extraArgs` | | `[ ]`; never put a secret here |
-| `claudeCode.permissions` | | `true`: with `enable`, installs `/etc/claude-code/managed-settings.d/microsoft-directory-mcp.json`, which allows `mcp__<serverName>__*` and asks before `mcp__<serverName>__*_write` |
+| `claudeCode.permissions` | | `true`: with `enable`, installs `/etc/claude-code/managed-settings.d/microsoft-directory-mcp.json`, which allows the read tools listed in `internal/tools/claude_read_tools.json` (a test keeps it in step) and leaves each `*_write` tool to Claude Code's normal prompt, where "don't ask again" allows it for good |
 | `claudeCode.serverName` | | `directory`: the name the server was added to Claude Code under |
 
 ### Claude Code
@@ -221,7 +221,7 @@ claude mcp add --scope user --transport http directory http://127.0.0.1:8235/mcp
 
 With a bearer token, add `--header "Authorization: Bearer <token>"`.
 
-With the NixOS service, `claudeCode.permissions` (on by default) installs a managed-settings drop-in so Claude Code runs the read tools without a prompt and asks before every `*_write` tool. Add the server under the name in `claudeCode.serverName` (`directory`), or set it to yours.
+With the NixOS service, `claudeCode.permissions` (on by default) installs a managed-settings drop-in so Claude Code runs the read tools without a prompt; each `*_write` tool gets the normal prompt, where "don't ask again" allows it for good. Add the server under the name in `claudeCode.serverName` (`directory`), or set it to yours.
 
 Over stdio:
 

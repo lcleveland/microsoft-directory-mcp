@@ -281,7 +281,7 @@ in
       permissions = mkOption {
         type = types.bool;
         default = true;
-        description = "Install a Claude Code managed-settings drop-in that allows this server's read tools without a prompt and asks before every *_write tool. Rules use claudeCode.serverName, the name the server was added to Claude Code under.";
+        description = "Install a Claude Code managed-settings drop-in that allows this server's read tools without a prompt. *_write tools get Claude Code's normal prompt, where \"don't ask again\" can allow one for good. Rules use claudeCode.serverName, the name the server was added to Claude Code under.";
       };
       serverName = mkOption {
         type = types.str;
@@ -295,13 +295,16 @@ in
     (mkIf cfg.installCli { environment.systemPackages = [ cfg.package ]; })
 
     (mkIf ((cfg.enable || cfg.installCli) && cfg.claudeCode.permissions) {
-      # Every tool that writes is named *_write, and ask outranks allow.
-      environment.etc."claude-code/managed-settings.d/microsoft-directory-mcp.json".text = builtins.toJSON {
-        permissions = {
-          allow = [ "mcp__${cfg.claudeCode.serverName}__*" ];
-          ask = [ "mcp__${cfg.claudeCode.serverName}__*_write" ];
-        };
-      };
+      environment.etc."claude-code/managed-settings.d/microsoft-directory-mcp.json".text =
+        builtins.toJSON
+          {
+            permissions = {
+              # Reads only, by name: an ask rule would beat any later "don't ask again".
+              allow = map (t: "mcp__${cfg.claudeCode.serverName}__${t}") (
+                lib.importJSON ../internal/tools/claude_read_tools.json
+              );
+            };
+          };
     })
 
     (mkIf cfg.enable {
@@ -377,7 +380,9 @@ in
         serviceConfig = {
           Type = "exec";
           # systemd unescapes C-style escapes even inside quotes, so DOMAIN\name needs its backslash doubled.
-          ExecStart = "${lib.getExe cfg.package} ${lib.escapeShellArgs (map (lib.replaceStrings [ "\\" ] [ "\\\\" ]) args)}";
+          ExecStart = "${lib.getExe cfg.package} ${
+            lib.escapeShellArgs (map (lib.replaceStrings [ "\\" ] [ "\\\\" ]) args)
+          }";
           Restart = "on-failure";
           RestartSec = 5;
           LoadCredential =
