@@ -548,7 +548,8 @@ func init() {
 				"description, version, lastModifiedDateTime); with id (a policy's), each device's status against it (id, "+
 				"deviceDisplayName, userPrincipalName, status, lastReportedDateTime); filter e.g. status eq 'nonCompliant'. "+
 				"config_profiles: configuration profiles (deviceConfigurations), and with id each device's status, in the same "+
-				"shapes. Administrative Templates are migrating to Settings Catalog policies, which are beta only: "+
+				"shapes; that per-device status is a Graph resource Microsoft deprecated in May 2026, so it may come back "+
+				"empty or stale (the Intune admin center's device status report is current). Administrative Templates are migrating to Settings Catalog policies, which are beta only: "+
 				"entra_api get /beta/deviceManagement/configurationPolicies (/{id}/settings for one's settings). detected_apps: "+
 				"software Intune found on managed devices (id, displayName, version, publisher, platform, deviceCount); with "+
 				"id (an app's), the managed devices that have it, as entra_device managed_search briefs. autopilot: Windows "+
