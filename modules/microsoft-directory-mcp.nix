@@ -276,10 +276,33 @@ in
       default = [ ];
       description = "Extra command-line arguments. Never put a secret here.";
     };
+
+    claudeCode = {
+      permissions = mkOption {
+        type = types.bool;
+        default = true;
+        description = "Install a Claude Code managed-settings drop-in that allows this server's read tools without a prompt and asks before every *_write tool. Rules use claudeCode.serverName, the name the server was added to Claude Code under.";
+      };
+      serverName = mkOption {
+        type = types.str;
+        default = "directory";
+        description = "The name this server was added to Claude Code under (`claude mcp add <name> ...`); its tools are mcp__<name>__*.";
+      };
+    };
   };
 
   config = lib.mkMerge [
     (mkIf cfg.installCli { environment.systemPackages = [ cfg.package ]; })
+
+    (mkIf ((cfg.enable || cfg.installCli) && cfg.claudeCode.permissions) {
+      # Every tool that writes is named *_write, and ask outranks allow.
+      environment.etc."claude-code/managed-settings.d/microsoft-directory-mcp.json".text = builtins.toJSON {
+        permissions = {
+          allow = [ "mcp__${cfg.claudeCode.serverName}__*" ];
+          ask = [ "mcp__${cfg.claudeCode.serverName}__*_write" ];
+        };
+      };
+    })
 
     (mkIf cfg.enable {
       assertions = [

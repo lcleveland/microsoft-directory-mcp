@@ -26,29 +26,29 @@ func TestClassifyEntra(t *testing.T) {
 		want, synced string // the capability and the ad_* action on a synced target, or what the refusal says
 		refused      string
 	}{
-		{"PATCH", "users/u1", []string{"accountEnabled"}, false, "entra-account-state", "ad_user disable or enable", ""},
+		{"PATCH", "users/u1", []string{"accountEnabled"}, false, "entra-account-state", "ad_user_write disable or enable", ""},
 		{"POST", "users/u1/revokeSignInSessions", nil, false, "entra-account-state", "", ""},
 		// Source of authority per operation: allowed on synced targets, or routed to AD.
 		{"POST", "users/u1/assignLicense", nil, false, "entra-licenses", "", ""},
 		{"POST", "users/u1/authentication/temporaryAccessPassMethods", nil, false, "entra-credentials", "", ""},
 		{"DELETE", "users/u1/authentication/phoneMethods/m1", nil, false, "entra-credentials", "", ""},
 		{"POST", "identityProtection/riskyUsers/dismiss", nil, false, "entra-risk", "", ""},
-		{"PATCH", "users/u1", []string{"passwordProfile"}, false, "entra-credentials", "ad_user reset_password", ""},
-		{"POST", "groups/g1/members/$ref", nil, false, "entra-group-membership", "ad_group add_members", ""},
-		{"DELETE", "groups/g1/members/u1/$ref", nil, false, "entra-group-membership", "ad_group remove_members", ""},
-		{"DELETE", "users/u1", nil, false, "entra-delete", "ad_object delete", ""},
-		{"PATCH", "devices/d1", []string{"accountEnabled"}, false, "entra-devices", "ad_computer disable or enable", ""},
+		{"PATCH", "users/u1", []string{"passwordProfile"}, false, "entra-credentials", "ad_user_write reset_password", ""},
+		{"POST", "groups/g1/members/$ref", nil, false, "entra-group-membership", "ad_group_write add_members", ""},
+		{"DELETE", "groups/g1/members/u1/$ref", nil, false, "entra-group-membership", "ad_group_write remove_members", ""},
+		{"DELETE", "users/u1", nil, false, "entra-delete", "ad_object_write delete", ""},
+		{"PATCH", "devices/d1", []string{"accountEnabled"}, false, "entra-devices", "ad_computer_write disable or enable", ""},
 		// Raw: a first-class write is routed to its action.
-		{"PATCH", "users/u1", []string{"accountEnabled"}, true, "", "", "call entra_user disable or enable instead (the entra-account-state capability)"},
-		{"POST", "Users/u1/revokeSignInSessions/", nil, true, "", "", "call entra_user revoke_sessions instead"},
-		{"POST", "groups/g1/members/$ref", nil, true, "", "", "call entra_group add_members instead"},
-		{"DELETE", "users/u1", nil, true, "", "", "call entra_user delete instead"},
-		{"POST", "deviceManagement/managedDevices/m1/wipe", nil, true, "", "", "call entra_device wipe instead"},
-		{"PATCH", "users/u1", []string{"jobTitle", "accountEnabled"}, true, "", "", "call entra_user disable or enable instead"},
+		{"PATCH", "users/u1", []string{"accountEnabled"}, true, "", "", "call entra_user_write disable or enable instead (the entra-account-state capability)"},
+		{"POST", "Users/u1/revokeSignInSessions/", nil, true, "", "", "call entra_user_write revoke_sessions instead"},
+		{"POST", "groups/g1/members/$ref", nil, true, "", "", "call entra_group_write add_members instead"},
+		{"DELETE", "users/u1", nil, true, "", "", "call entra_user_write delete instead"},
+		{"POST", "deviceManagement/managedDevices/m1/wipe", nil, true, "", "", "call entra_device_write wipe instead"},
+		{"PATCH", "users/u1", []string{"jobTitle", "accountEnabled"}, true, "", "", "call entra_user_write disable or enable instead"},
 		// Raw: the entra-objects allowlist, by collection, and nothing else.
-		{"PATCH", "users/u1", []string{"jobTitle"}, true, "entra-objects", "ad_object edit", ""},
+		{"PATCH", "users/u1", []string{"jobTitle"}, true, "entra-objects", "ad_object_write edit", ""},
 		{"PATCH", "users/u1", []string{"usageLocation"}, true, "entra-objects", "", ""}, // cloud-only: allowed on synced
-		{"PATCH", "groups/g1", []string{"description"}, true, "entra-objects", "ad_object edit", ""},
+		{"PATCH", "groups/g1", []string{"description"}, true, "entra-objects", "ad_object_write edit", ""},
 		{"PATCH", "groups/g1", []string{"jobTitle"}, true, "", "", "not a write this server makes"},
 		{"PATCH", "users/u1", []string{"mail"}, true, "", "", "not a write this server makes"},
 		{"PATCH", "groups/g1", []string{"isAssignableToRole"}, true, "", "", "not a write this server makes"},
@@ -218,7 +218,7 @@ func TestEntraWriteRefusals(t *testing.T) {
 			"needs the entra-account-state capability"},
 		{"bad id", []string{"entra-account-state"}, func(d Deps) (map[string]any, error) { return entraRun(d, "enable", "x", "r") }, "want an object id"},
 		{"synced", []string{"entra-account-state"}, func(d Deps) (map[string]any, error) { return entraRun(d, "disable", u2, "r") },
-			"synced from the forest (onPremisesSyncEnabled says so): call ad_user disable or enable"},
+			"synced from the forest (onPremisesSyncEnabled says so): call ad_user_write disable or enable"},
 		{"role holder", []string{"entra-account-state"}, func(d Deps) (map[string]any, error) { return entraRun(d, "revoke_sessions", u3, "r") },
 			"protected target: it holds the directory role Helpdesk Administrator"},
 		{"role-assignable member", []string{"entra-account-state"}, func(d Deps) (map[string]any, error) { return entraRun(d, "disable", u4, "r") },
@@ -232,7 +232,7 @@ func TestEntraWriteRefusals(t *testing.T) {
 		}, "beta writes are refused"},
 		{"raw routed", []string{"entra-account-state"}, func(d Deps) (map[string]any, error) {
 			return d.apiWrite(context.Background(), entraAPIIn{ActionParam: ActionParam{"patch"}, Path: "/v1.0/users/" + u1, Reason: "r", Body: map[string]any{"accountEnabled": false}})
-		}, "call entra_user disable or enable instead"},
+		}, "call entra_user_write disable or enable instead"},
 		{"raw unmapped", []string{"entra-objects"}, func(d Deps) (map[string]any, error) {
 			return d.apiWrite(context.Background(), entraAPIIn{ActionParam: ActionParam{"post"}, Path: "/v1.0/roleManagement/directory/roleAssignments", Reason: "r"})
 		}, "not a write this server makes"},
@@ -301,24 +301,28 @@ func TestEntraAccountStateRegisters(t *testing.T) {
 	cs, _ := entraSession(t, nil, func(*http.Request) string { return `{}` }, "entra-account-state")
 	got := listed(t, cs)
 	for name, want := range map[string][]string{
-		"entra_user": {"search", "get", "member_of", "direct_reports", "app_assignments", "devices", "licenses", "auth_methods", "registration", "sponsor_of", "disable", "enable", "revoke_sessions"},
-		"entra_api":  {"get", "post", "patch", "put", "delete"},
+		"entra_user":       {"search", "get", "member_of", "direct_reports", "app_assignments", "devices", "licenses", "auth_methods", "registration", "sponsor_of"},
+		"entra_user_write": {"disable", "enable", "revoke_sessions"},
+		"entra_api":        {"get"},
+		"entra_api_write":  {"post", "patch", "put", "delete"},
 	} {
 		if !slices.Equal(got[name], want) {
 			t.Errorf("%s: %v, want %v", name, got[name], want)
 		}
 	}
-	if p := props(t, cs, "entra_user"); !slices.Contains(p, "reason") || slices.Contains(p, "confirm") {
-		t.Errorf("entra_user: %v", p)
+	if p := props(t, cs, "entra_user_write"); !slices.Contains(p, "reason") || slices.Contains(p, "confirm") {
+		t.Errorf("entra_user_write: %v", p)
 	}
-	if p := props(t, cs, "entra_api"); !slices.Contains(p, "reason") || !slices.Contains(p, "body") {
-		t.Errorf("entra_api: %v", p)
+	if p := props(t, cs, "entra_api_write"); !slices.Contains(p, "reason") || !slices.Contains(p, "body") {
+		t.Errorf("entra_api_write: %v", p)
 	}
-	if p := props(t, cs, "entra_group"); slices.Contains(p, "reason") {
-		t.Errorf("entra_group, with no write, has reason: %v", p)
+	for _, name := range []string{"entra_group", "entra_user", "entra_api"} {
+		if p := props(t, cs, name); slices.Contains(p, "reason") || slices.Contains(p, "body") {
+			t.Errorf("%s, with no write, has a write parameter: %v", name, p)
+		}
 	}
 	cs, _ = entraSession(t, &graph.Probe{Roles: []string{"User.Read.All", "User.RevokeSessions.All", "RoleManagement.Read.Directory"}}, func(*http.Request) string { return `{}` }, "entra-account-state")
-	if got := listed(t, cs)["entra_user"]; !slices.Equal(got[len(got)-1:], []string{"revoke_sessions"}) || slices.Contains(got, "disable") {
+	if got := listed(t, cs)["entra_user_write"]; !slices.Equal(got, []string{"revoke_sessions"}) {
 		t.Errorf("entra_user with only User.RevokeSessions.All: %v", got)
 	}
 }
@@ -375,8 +379,8 @@ func TestEntraResetPassword(t *testing.T) {
 		name, id, confirm, writeback, says string
 	}{
 		{"confirm mismatch", u1, "other@example.com", "", `confirm must be the target's userPrincipalName: ` + u1 + ` is "user@example.com"`},
-		{"synced", u2, "u2@example.com", "unknown", "call ad_user reset_password on its AD counterpart instead; an app-only reset is not written back"},
-		{"synced, writeback on", u2, "u2@example.com", "on", "call ad_user reset_password"},
+		{"synced", u2, "u2@example.com", "unknown", "call ad_user_write reset_password on its AD counterpart instead; an app-only reset is not written back"},
+		{"synced, writeback on", u2, "u2@example.com", "on", "call ad_user_write reset_password"},
 	} {
 		d, _, writes := entraWriteDeps(t, "", "entra-credentials")
 		d.Config.Entra = &config.Entra{PasswordWriteback: tc.writeback}
@@ -454,7 +458,7 @@ func TestEntraMembership(t *testing.T) {
 		says                string
 	}{
 		{"role-assignable", "add_members", g3, []string{u1}, "protected target: it is a role-assignable group"},
-		{"synced", "remove_members", g2, []string{u1}, "synced from the forest (onPremisesSyncEnabled says so): call ad_group remove_members"},
+		{"synced", "remove_members", g2, []string{u1}, "synced from the forest (onPremisesSyncEnabled says so): call ad_group_write remove_members"},
 		{"protected member", "add_members", g1, []string{u1, u3}, "member " + u3 + " is a protected target: it holds the directory role Helpdesk Administrator"},
 		{"role-holding service principal", "add_members", g1, []string{sp1}, "member " + sp1 + " is a protected target: it holds the directory role"},
 		{"too many", "add_members", g1, many, "takes 1 to 20 members, got 21"},
@@ -474,18 +478,18 @@ func TestEntraMembership(t *testing.T) {
 func TestEntraCredentialsRegister(t *testing.T) {
 	cs, _ := entraSession(t, nil, func(*http.Request) string { return `{}` }, "entra-credentials", "entra-group-membership")
 	got := listed(t, cs)
-	if want := []string{"reset_password", "issue_tap", "delete_auth_method"}; !slices.Equal(got["entra_user"][len(got["entra_user"])-3:], want) || slices.Contains(got["entra_user"], "disable") {
-		t.Errorf("entra_user: %v", got["entra_user"])
+	if want := []string{"reset_password", "issue_tap", "delete_auth_method"}; !slices.Equal(got["entra_user_write"], want) {
+		t.Errorf("entra_user_write: %v", got["entra_user_write"])
 	}
-	if want := []string{"search", "get", "members", "owners", "add_members", "remove_members"}; !slices.Equal(got["entra_group"], want) {
-		t.Errorf("entra_group: %v", got["entra_group"])
+	if want := []string{"add_members", "remove_members"}; !slices.Equal(got["entra_group_write"], want) {
+		t.Errorf("entra_group_write: %v", got["entra_group_write"])
 	}
 	for _, want := range []string{"reason", "confirm", "must_change", "method_id"} {
-		if !slices.Contains(props(t, cs, "entra_user"), want) {
-			t.Errorf("entra_user lacks %s", want)
+		if !slices.Contains(props(t, cs, "entra_user_write"), want) {
+			t.Errorf("entra_user_write lacks %s", want)
 		}
 	}
-	if p := props(t, cs, "entra_group"); !slices.Contains(p, "members") || !slices.Contains(p, "reason") || slices.Contains(p, "confirm") {
+	if p := props(t, cs, "entra_group_write"); !slices.Contains(p, "members") || !slices.Contains(p, "reason") || slices.Contains(p, "confirm") {
 		t.Errorf("entra_group: %v", p)
 	}
 }
@@ -494,10 +498,10 @@ func TestEntraCredentialsRegister(t *testing.T) {
 // without it reset_password is hidden, and entra_status says why.
 func TestEntraWriteNeedsRoleRead(t *testing.T) {
 	cs, _ := entraSession(t, &graph.Probe{Roles: []string{"User.Read.All", "User-PasswordProfile.ReadWrite.All"}, Licences: map[string]string{}}, func(*http.Request) string { return `{}` }, "entra-credentials")
-	if slices.Contains(listed(t, cs)["entra_user"], "reset_password") {
-		t.Errorf("entra_user: %v", listed(t, cs)["entra_user"])
+	if slices.Contains(listed(t, cs)["entra_user_write"], "reset_password") {
+		t.Errorf("entra_user_write: %v", listed(t, cs)["entra_user_write"])
 	}
-	want := "entra_user reset_password: missing permission: needs one of " + strings.Join(roleRead, ", ")
+	want := "entra_user_write reset_password: missing permission: needs one of " + strings.Join(roleRead, ", ")
 	if h := hidden(status(t, cs, "entra_status")); !slices.Contains(h, want) {
 		t.Errorf("hidden %q, want %q", h, want)
 	}
@@ -588,15 +592,15 @@ func TestEntraEdit(t *testing.T) {
 		says string
 	}{
 		{"synced property", entraEdit(entraUsers), entraIn{ID: u2, Properties: map[string]string{"jobTitle": "x"}},
-			"synced from the forest (onPremisesSyncEnabled says so): call ad_object edit"},
-		{"synced group", entraEdit(entraGroups), entraIn{ID: g2, Properties: map[string]string{"description": "x"}}, "call ad_object edit"},
+			"synced from the forest (onPremisesSyncEnabled says so): call ad_object_write edit"},
+		{"synced group", entraEdit(entraGroups), entraIn{ID: g2, Properties: map[string]string{"description": "x"}}, "call ad_object_write edit"},
 		{"first-class property", entraEdit(entraUsers), entraIn{ID: u1, Properties: map[string]string{"accountEnabled": "false"}},
-			"call entra_user disable or enable instead"},
+			"call entra_user_write disable or enable instead"},
 		{"not allowlisted", entraEdit(entraUsers), entraIn{ID: u1, Properties: map[string]string{"mail": "x@example.com"}}, "not a write this server makes"},
 		{"none", entraEdit(entraUsers), entraIn{ID: u1}, "edit needs properties"},
 		{"clear displayName", entraEdit(entraUsers), entraIn{ID: u1, Properties: map[string]string{"displayName": ""}}, "displayName can't be cleared"},
 		{"protected", entraEdit(entraUsers), entraIn{ID: u3, Properties: map[string]string{"jobTitle": "x"}}, "protected target"},
-		{"synced manager", entraManager("set_manager"), entraIn{ID: u2, Manager: u1}, "call ad_object edit"},
+		{"synced manager", entraManager("set_manager"), entraIn{ID: u2, Manager: u1}, "call ad_object_write edit"},
 		{"manager not a GUID", entraManager("set_manager"), entraIn{ID: u1, Manager: "boss@example.com"}, "want the manager's object id"},
 	} {
 		d, _, writes := entraWriteDeps(t, "", "entra-objects")
@@ -639,8 +643,8 @@ func TestEntraDeleteRestore(t *testing.T) {
 	}{
 		{"no confirm", entraDelete(entraUsers), entraIn{ID: u1}, `confirm must be the target's userPrincipalName: ` + u1 + ` is "user@example.com"`},
 		{"group confirm", entraDelete(entraGroups), entraIn{ID: g1, writeIn: writeIn{Confirm: "user@example.com"}}, `confirm must be the target's displayName: ` + g1 + ` is "staff"`},
-		{"synced user", entraDelete(entraUsers), entraIn{ID: u2, writeIn: writeIn{Confirm: "u2@example.com"}}, "call ad_object delete"},
-		{"synced device", entraDelete(entraDevices), entraIn{ID: dv2, writeIn: writeIn{Confirm: "pc2"}}, "call ad_object delete"},
+		{"synced user", entraDelete(entraUsers), entraIn{ID: u2, writeIn: writeIn{Confirm: "u2@example.com"}}, "call ad_object_write delete"},
+		{"synced device", entraDelete(entraDevices), entraIn{ID: dv2, writeIn: writeIn{Confirm: "pc2"}}, "call ad_object_write delete"},
 		{"protected", entraDelete(entraGroups), entraIn{ID: g3, writeIn: writeIn{Confirm: "tier0"}}, "protected target: it is a role-assignable group"},
 		{"deleted role-assignable group", entraRestore(entraGroups), entraIn{ID: g3}, "protected target: it is a role-assignable group"},
 		{"deleted role holder", entraRestore(entraUsers), entraIn{ID: u6}, "protected target: it holds the directory role"},
@@ -659,21 +663,21 @@ func TestEntraObjectsRegister(t *testing.T) {
 	cs, _ := entraSession(t, nil, func(*http.Request) string { return `{}` }, "entra-objects", "entra-delete")
 	got := listed(t, cs)
 	for name, want := range map[string][]string{
-		"entra_user":   {"create", "edit", "set_manager", "remove_manager", "delete", "restore"},
-		"entra_group":  {"create", "edit", "delete", "restore"},
-		"entra_device": {"delete"},
+		"entra_user_write":   {"create", "edit", "set_manager", "remove_manager", "delete", "restore"},
+		"entra_group_write":  {"create", "edit", "delete", "restore"},
+		"entra_device_write": {"delete"},
 	} {
 		if g := got[name]; len(g) < len(want) || !slices.Equal(g[len(g)-len(want):], want) {
 			t.Errorf("%s: %v, want it to end %v", name, g, want)
 		}
 	}
 	for _, want := range []string{"reason", "confirm", "name", "upn", "properties", "manager"} {
-		if !slices.Contains(props(t, cs, "entra_user"), want) {
-			t.Errorf("entra_user lacks %s", want)
+		if !slices.Contains(props(t, cs, "entra_user_write"), want) {
+			t.Errorf("entra_user_write lacks %s", want)
 		}
 	}
-	if p := props(t, cs, "entra_device"); !slices.Contains(p, "confirm") || slices.Contains(p, "properties") {
-		t.Errorf("entra_device: %v", p)
+	if p := props(t, cs, "entra_device_write"); !slices.Contains(p, "confirm") || slices.Contains(p, "properties") {
+		t.Errorf("entra_device_write: %v", p)
 	}
 }
 
@@ -727,7 +731,7 @@ func TestEntraDeviceState(t *testing.T) {
 		}
 		d, _, writes := entraWriteDeps(t, "", "entra-devices")
 		if _, err := entraCall(d, entraDeviceState(a), entraIn{ID: dv2}); err == nil ||
-			!strings.Contains(err.Error(), "call ad_computer disable or enable") || len(writes()) != 0 {
+			!strings.Contains(err.Error(), "call ad_computer_write disable or enable") || len(writes()) != 0 {
 			t.Errorf("synced device %s: %v, wrote %v", a, err, writes())
 		}
 	}
@@ -773,22 +777,22 @@ func TestEntraLicensesDevicesRiskRegister(t *testing.T) {
 	cs, _ := entraSession(t, nil, func(*http.Request) string { return `{}` }, caps...)
 	got := listed(t, cs)
 	for name, want := range map[string][]string{
-		"entra_user":   {"assign_license", "remove_license", "reprocess_licenses"},
-		"entra_device": {"disable", "enable"},
-		"entra_risk":   {"confirm_compromised", "dismiss"},
+		"entra_user_write":   {"assign_license", "remove_license", "reprocess_licenses"},
+		"entra_device_write": {"disable", "enable"},
+		"entra_risk_write":   {"confirm_compromised", "dismiss"},
 	} {
 		if g := got[name]; len(g) < len(want) || !slices.Equal(g[len(g)-len(want):], want) {
 			t.Errorf("%s: %v, want it to end %v", name, g, want)
 		}
 	}
-	if p := props(t, cs, "entra_user"); !slices.Contains(p, "skus") || slices.Contains(p, "confirm") {
-		t.Errorf("entra_user: %v", p)
+	if p := props(t, cs, "entra_user_write"); !slices.Contains(p, "skus") || slices.Contains(p, "confirm") {
+		t.Errorf("entra_user_write: %v", p)
 	}
-	if p := props(t, cs, "entra_risk"); !slices.Contains(p, "reason") {
-		t.Errorf("entra_risk: %v", p)
+	if p := props(t, cs, "entra_risk_write"); !slices.Contains(p, "reason") {
+		t.Errorf("entra_risk_write: %v", p)
 	}
 	cs, _ = entraSession(t, &graph.Probe{Licences: map[string]string{"P2": graph.Absent}}, func(*http.Request) string { return `{}` }, caps...)
-	if g := listed(t, cs)["entra_risk"]; slices.Contains(g, "dismiss") || slices.Contains(g, "confirm_compromised") {
+	if g := listed(t, cs)["entra_risk_write"]; slices.Contains(g, "dismiss") || slices.Contains(g, "confirm_compromised") {
 		t.Errorf("entra_risk without P2: %v", g)
 	}
 }
@@ -838,10 +842,10 @@ func TestIntuneActionsRegister(t *testing.T) {
 	caps := []string{"intune-device-actions", "intune-retire-wipe"}
 	actions := []string{"sync", "reboot", "retire", "wipe"}
 	cs, _ := entraSession(t, nil, func(*http.Request) string { return `{}` }, caps...)
-	if g := listed(t, cs)["entra_device"]; len(g) < 4 || !slices.Equal(g[len(g)-4:], actions) {
-		t.Errorf("entra_device: %v", g)
+	if g := listed(t, cs)["entra_device_write"]; !slices.Equal(g, actions) {
+		t.Errorf("entra_device_write: %v", g)
 	}
-	if p := props(t, cs, "entra_device"); !slices.Contains(p, "confirm") || !slices.Contains(p, "reason") {
+	if p := props(t, cs, "entra_device_write"); !slices.Contains(p, "confirm") || !slices.Contains(p, "reason") {
 		t.Errorf("entra_device: %v", p)
 	}
 	for name, probe := range map[string]*graph.Probe{
@@ -850,7 +854,7 @@ func TestIntuneActionsRegister(t *testing.T) {
 		"no managed-device read": {Roles: []string{"DeviceManagementManagedDevices.PrivilegedOperations.All"}},
 	} {
 		cs, _ := entraSession(t, probe, func(*http.Request) string { return `{}` }, caps...)
-		if g := listed(t, cs)["entra_device"]; slices.ContainsFunc(g, func(a string) bool { return slices.Contains(actions, a) }) {
+		if g := listed(t, cs)["entra_device_write"]; slices.ContainsFunc(g, func(a string) bool { return slices.Contains(actions, a) }) {
 			t.Errorf("%s: %v", name, g)
 		}
 	}
@@ -907,8 +911,8 @@ func TestWriteConfirmedInClient(t *testing.T) {
 			if len(asked) != 0 {
 				t.Fatalf("%v: a read was confirmed: %v", versions, asked)
 			}
-			out, isErr := call(t, cs, "entra_user", map[string]any{"action": "disable", "id": u1, "reason": "test"})
-			if len(asked) != 1 || !strings.Contains(asked[0], "entra_user disable on "+u1) || !strings.Contains(asked[0], "Reason: test") {
+			out, isErr := call(t, cs, "entra_user_write", map[string]any{"action": "disable", "id": u1, "reason": "test"})
+			if len(asked) != 1 || !strings.Contains(asked[0], "entra_user_write disable on "+u1) || !strings.Contains(asked[0], "Reason: test") {
 				t.Fatalf("%v: asked %q", versions, asked)
 			}
 			if accept && (isErr || writes() == 0) {
@@ -930,14 +934,14 @@ func TestWriteApprovalBound(t *testing.T) {
 		MultiRoundTrip: &mcp.MultiRoundTripOptions{Disabled: true}})
 	ctx := context.Background()
 	args := map[string]any{"action": "disable", "id": u1, "reason": "test"}
-	res, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: "entra_user", Arguments: args})
+	res, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: "entra_user_write", Arguments: args})
 	if err != nil || !res.NeedsInput() || res.RequestState == "" {
 		t.Fatalf("first call: %v, %+v", err, res)
 	}
 	state := res.RequestState
 	accept := mcp.InputResponseMap{confirmID: &mcp.ElicitResult{Action: "accept"}}
 	retry := func(args map[string]any, state string) bool {
-		res, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: "entra_user", Arguments: args, InputResponses: accept, RequestState: state})
+		res, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: "entra_user_write", Arguments: args, InputResponses: accept, RequestState: state})
 		if err != nil {
 			t.Fatal(err)
 		}

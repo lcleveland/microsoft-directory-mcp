@@ -19,9 +19,9 @@ The AD side speaks LDAP only (LDAPS, or StartTLS), plus DNS for discovery. The E
 | devices | `ad_computer` | `entra_device` (Entra and Intune devices), `entra_intune` (compliance, configuration, apps, Autopilot), `entra_license` |
 | infra | `ad_topology` | `entra_org`, `entra_health` (Microsoft 365 service health) |
 
-Each tool takes an `action`, and its description lists the actions and their parameters. A write action exists only while its capability is on. The tags in brackets are licences (see [Licences](#licences)).
+Each tool takes an `action`, and its description lists the actions and their parameters. A tool's writes are a separate tool, `<tool>_write` (`ad_api_write`, `entra_api_write` for the raw ones), so every tool not named `*_write` is read-only and a client can allow the reads and ask before each write by name. A write action, and a `_write` tool with none left, exists only while its capability is on. The tags in brackets are licences (see [Licences](#licences)).
 
-| Tool | Read actions | Write actions (capability) |
+| Tool | Read actions | Write actions, on `<tool>_write` (capability) |
 |---|---|---|
 | `ad_status` | connectivity, bind, each domain's PDC emulator, the probe, visible and hidden actions | |
 | `ad_user` | search, get, resultant_policy, lockout, last_logon | disable, enable, unlock, must_change, set_expiry (ad-account-state); reset_password (ad-passwords); create (ad-objects) |
@@ -64,23 +64,23 @@ All are off by default. Turn them on with `--capabilities a,b,...` (or `capabili
 
 | Capability | Unlocks |
 |---|---|
-| `ad-account-state` | `ad_user` disable, enable, unlock, must_change, set_expiry; `ad_computer` disable, enable, set_expiry. Only the disable bit of `userAccountControl` is changed. |
-| `ad-passwords` | `ad_user` reset_password |
-| `ad-group-membership` | `ad_group` add_members, remove_members (up to 20 per call) |
-| `ad-objects` | create users, groups and computers; `ad_object` edit, rename, move within a domain; `ad_api` modify of allowlisted attributes |
-| `ad-delete` | `ad_object` delete (one leaf object; never a tree delete), restore from the Recycle Bin |
-| `ad-gpo-links` | `ad_gpo` link, unlink, block_inheritance |
-| `ad-password-policy` | `ad_policy` PSO create, edit, apply, unapply |
-| `entra-account-state` | `entra_user` disable, enable, revoke_sessions |
-| `entra-credentials` | `entra_user` reset_password, issue_tap (Temporary Access Pass), delete_auth_method |
-| `entra-group-membership` | `entra_group` add_members, remove_members (up to 20 per call) |
-| `entra-objects` | `entra_user` and `entra_group` create, edit; `entra_user` set_manager, remove_manager |
-| `entra-delete` | `entra_user` and `entra_group` delete and restore; `entra_device` delete |
-| `entra-licenses` | `entra_user` assign_license, remove_license, reprocess_licenses |
-| `entra-devices` | `entra_device` disable, enable |
-| `entra-risk` | `entra_risk` confirm_compromised, dismiss |
-| `intune-device-actions` | `entra_device` sync, reboot |
-| `intune-retire-wipe` | `entra_device` retire, wipe |
+| `ad-account-state` | `ad_user_write` disable, enable, unlock, must_change, set_expiry; `ad_computer_write` disable, enable, set_expiry. Only the disable bit of `userAccountControl` is changed. |
+| `ad-passwords` | `ad_user_write` reset_password |
+| `ad-group-membership` | `ad_group_write` add_members, remove_members (up to 20 per call) |
+| `ad-objects` | create users, groups and computers; `ad_object_write` edit, rename, move within a domain; `ad_api_write` modify of allowlisted attributes |
+| `ad-delete` | `ad_object_write` delete (one leaf object; never a tree delete), restore from the Recycle Bin |
+| `ad-gpo-links` | `ad_gpo_write` link, unlink, block_inheritance |
+| `ad-password-policy` | `ad_policy_write` PSO create, edit, apply, unapply |
+| `entra-account-state` | `entra_user_write` disable, enable, revoke_sessions |
+| `entra-credentials` | `entra_user_write` reset_password, issue_tap (Temporary Access Pass), delete_auth_method |
+| `entra-group-membership` | `entra_group_write` add_members, remove_members (up to 20 per call) |
+| `entra-objects` | `entra_user_write` and `entra_group_write` create, edit; `entra_user_write` set_manager, remove_manager |
+| `entra-delete` | `entra_user_write` and `entra_group_write` delete and restore; `entra_device_write` delete |
+| `entra-licenses` | `entra_user_write` assign_license, remove_license, reprocess_licenses |
+| `entra-devices` | `entra_device_write` disable, enable |
+| `entra-risk` | `entra_risk_write` confirm_compromised, dismiss |
+| `intune-device-actions` | `entra_device_write` sync, reboot |
+| `intune-retire-wipe` | `entra_device_write` retire, wipe |
 
 ### Hard rules
 
@@ -107,7 +107,7 @@ With both sides on, the server joins a synced object to its **counterpart** by S
 Every write checks the source of authority before anything is sent:
 - **Entra refuses** synced attributes, enable and disable, delete, and membership of synced groups on synced objects. The error points to the matching `ad_*` action.
 - **Entra allows** licences, sessions, authentication methods, risk, and membership of cloud groups on synced users.
-- **An Entra password reset** on a synced user is refused and pointed to `ad_user reset_password`, even with writeback on. Microsoft writes back only resets made in the admin center or through the delegated `resetPassword` API, and this server is app-only ([research](docs/research/password-writeback-signal.md#5-live-findings)).
+- **An Entra password reset** on a synced user is refused and pointed to `ad_user_write reset_password`, even with writeback on. Microsoft writes back only resets made in the admin center or through the delegated `resetPassword` API, and this server is app-only ([research](docs/research/password-writeback-signal.md#5-live-findings)).
 - **AD refuses** writes to an object whose counterpart is cloud-managed.
 - **Moving an AD object** that has a counterpart returns a warning, not a refusal. The server can't read Connect Sync's OU filter, so it can't tell whether the move takes the object out of sync scope.
 
@@ -208,6 +208,8 @@ The module:
 | `http.addr`, `http.path` | `--addr`, `--path` | `127.0.0.1:8235`, `/mcp` |
 | `http.authTokenFile` | `--http-auth-token-file` | none; required for a non-loopback `addr` |
 | `extraArgs` | | `[ ]`; never put a secret here |
+| `claudeCode.permissions` | | `true`: with `enable`, installs `/etc/claude-code/managed-settings.d/microsoft-directory-mcp.json`, which allows `mcp__<serverName>__*` and asks before `mcp__<serverName>__*_write` |
+| `claudeCode.serverName` | | `directory`: the name the server was added to Claude Code under |
 
 ### Claude Code
 
@@ -218,6 +220,8 @@ claude mcp add --scope user --transport http directory http://127.0.0.1:8235/mcp
 ```
 
 With a bearer token, add `--header "Authorization: Bearer <token>"`.
+
+With the NixOS service, `claudeCode.permissions` (on by default) installs a managed-settings drop-in so Claude Code runs the read tools without a prompt and asks before every `*_write` tool. Add the server under the name in `claudeCode.serverName` (`directory`), or set it to yours.
 
 Over stdio:
 

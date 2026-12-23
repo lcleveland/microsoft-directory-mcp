@@ -34,31 +34,31 @@ type entraOp struct {
 // property. Anything not here, nor in the entra-objects allowlist, is
 // unmapped: refused.
 var entraOps = []entraOp{
-	{"PATCH", "users/{}", "accountEnabled", "entra-account-state", "entra_user disable or enable", "ad_user disable or enable"},
-	{"POST", "users/{}/revokeSignInSessions", "", "entra-account-state", "entra_user revoke_sessions", ""},
-	{"PATCH", "users/{}", "passwordProfile", "entra-credentials", "entra_user reset_password", "ad_user reset_password"},
-	{"POST", "users/{}/authentication/temporaryAccessPassMethods", "", "entra-credentials", "entra_user issue_tap", ""},
-	{"DELETE", "users/{}/authentication/{}/{}", "", "entra-credentials", "entra_user delete_auth_method", ""},
-	{"POST", "groups/{}/members/$ref", "", "entra-group-membership", "entra_group add_members", "ad_group add_members"},
-	{"PATCH", "groups/{}", "members@odata.bind", "entra-group-membership", "entra_group add_members", "ad_group add_members"},
-	{"DELETE", "groups/{}/members/{}/$ref", "", "entra-group-membership", "entra_group remove_members", "ad_group remove_members"},
-	{"POST", "users", "", "entra-objects", "entra_user create", ""},
-	{"POST", "groups", "", "entra-objects", "entra_group create", ""},
-	{"PUT", "users/{}/manager/$ref", "", "entra-objects", "entra_user set_manager", "ad_object edit"},
-	{"DELETE", "users/{}/manager/$ref", "", "entra-objects", "entra_user remove_manager", "ad_object edit"},
-	{"DELETE", "users/{}", "", "entra-delete", "entra_user delete", "ad_object delete"},
-	{"DELETE", "groups/{}", "", "entra-delete", "entra_group delete", "ad_object delete"},
-	{"DELETE", "devices/{}", "", "entra-delete", "entra_device delete", "ad_object delete"},
-	{"POST", "directory/deletedItems/{}/restore", "", "entra-delete", "entra_user or entra_group restore", ""},
-	{"POST", "users/{}/assignLicense", "", "entra-licenses", "entra_user assign_license or remove_license", ""},
-	{"POST", "users/{}/reprocessLicenseAssignment", "", "entra-licenses", "entra_user reprocess_licenses", ""},
-	{"PATCH", "devices/{}", "accountEnabled", "entra-devices", "entra_device disable or enable", "ad_computer disable or enable"},
-	{"POST", "identityProtection/riskyUsers/dismiss", "", "entra-risk", "entra_risk dismiss", ""},
-	{"POST", "identityProtection/riskyUsers/confirmCompromised", "", "entra-risk", "entra_risk confirm_compromised", ""},
-	{"POST", "deviceManagement/managedDevices/{}/syncDevice", "", "intune-device-actions", "entra_device sync", ""},
-	{"POST", "deviceManagement/managedDevices/{}/rebootNow", "", "intune-device-actions", "entra_device reboot", ""},
-	{"POST", "deviceManagement/managedDevices/{}/retire", "", "intune-retire-wipe", "entra_device retire", ""},
-	{"POST", "deviceManagement/managedDevices/{}/wipe", "", "intune-retire-wipe", "entra_device wipe", ""},
+	{"PATCH", "users/{}", "accountEnabled", "entra-account-state", "entra_user_write disable or enable", "ad_user_write disable or enable"},
+	{"POST", "users/{}/revokeSignInSessions", "", "entra-account-state", "entra_user_write revoke_sessions", ""},
+	{"PATCH", "users/{}", "passwordProfile", "entra-credentials", "entra_user_write reset_password", "ad_user_write reset_password"},
+	{"POST", "users/{}/authentication/temporaryAccessPassMethods", "", "entra-credentials", "entra_user_write issue_tap", ""},
+	{"DELETE", "users/{}/authentication/{}/{}", "", "entra-credentials", "entra_user_write delete_auth_method", ""},
+	{"POST", "groups/{}/members/$ref", "", "entra-group-membership", "entra_group_write add_members", "ad_group_write add_members"},
+	{"PATCH", "groups/{}", "members@odata.bind", "entra-group-membership", "entra_group_write add_members", "ad_group_write add_members"},
+	{"DELETE", "groups/{}/members/{}/$ref", "", "entra-group-membership", "entra_group_write remove_members", "ad_group_write remove_members"},
+	{"POST", "users", "", "entra-objects", "entra_user_write create", ""},
+	{"POST", "groups", "", "entra-objects", "entra_group_write create", ""},
+	{"PUT", "users/{}/manager/$ref", "", "entra-objects", "entra_user_write set_manager", "ad_object_write edit"},
+	{"DELETE", "users/{}/manager/$ref", "", "entra-objects", "entra_user_write remove_manager", "ad_object_write edit"},
+	{"DELETE", "users/{}", "", "entra-delete", "entra_user_write delete", "ad_object_write delete"},
+	{"DELETE", "groups/{}", "", "entra-delete", "entra_group_write delete", "ad_object_write delete"},
+	{"DELETE", "devices/{}", "", "entra-delete", "entra_device_write delete", "ad_object_write delete"},
+	{"POST", "directory/deletedItems/{}/restore", "", "entra-delete", "entra_user_write or entra_group_write restore", ""},
+	{"POST", "users/{}/assignLicense", "", "entra-licenses", "entra_user_write assign_license or remove_license", ""},
+	{"POST", "users/{}/reprocessLicenseAssignment", "", "entra-licenses", "entra_user_write reprocess_licenses", ""},
+	{"PATCH", "devices/{}", "accountEnabled", "entra-devices", "entra_device_write disable or enable", "ad_computer_write disable or enable"},
+	{"POST", "identityProtection/riskyUsers/dismiss", "", "entra-risk", "entra_risk_write dismiss", ""},
+	{"POST", "identityProtection/riskyUsers/confirmCompromised", "", "entra-risk", "entra_risk_write confirm_compromised", ""},
+	{"POST", "deviceManagement/managedDevices/{}/syncDevice", "", "intune-device-actions", "entra_device_write sync", ""},
+	{"POST", "deviceManagement/managedDevices/{}/rebootNow", "", "intune-device-actions", "entra_device_write reboot", ""},
+	{"POST", "deviceManagement/managedDevices/{}/retire", "", "intune-retire-wipe", "entra_device_write retire", ""},
+	{"POST", "deviceManagement/managedDevices/{}/wipe", "", "intune-retire-wipe", "entra_device_write wipe", ""},
 }
 
 // entraObjectProps is the entra-objects allowlist: by collection, the
@@ -124,7 +124,7 @@ func classifyEntra(method, path string, props []string, raw bool) ([]entraOp, er
 		case i >= 0:
 			ops = append(ops, entraOps[i])
 		case raw && len(segs) == 2 && hasFold(entraObjectProps[segs[0]], prop):
-			o := entraOp{capability: "entra-objects", synced: "ad_object edit"}
+			o := entraOp{capability: "entra-objects", synced: "ad_object_write edit"}
 			if hasFold(entraCloudProps, prop) {
 				o.synced = ""
 			}
@@ -829,7 +829,7 @@ func entraDeviceDoc(visible []string) string {
 		says = append(says, "disable and enable set accountEnabled (entra-devices)")
 	}
 	if slices.Contains(visible, "delete") {
-		says = append(says, "delete deletes it, with confirm (its displayName); a deleted device can't be restored, and a synced one names ad_object delete (entra-delete)")
+		says = append(says, "delete deletes it, with confirm (its displayName); a deleted device can't be restored, and a synced one names ad_object_write delete (entra-delete)")
 	}
 	doc := ""
 	if len(says) > 0 {

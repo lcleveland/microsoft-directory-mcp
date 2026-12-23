@@ -319,14 +319,14 @@ var (
 				doc = psoWriteDoc
 			}
 			addActionTool(s, d, t, &mcp.Tool{Name: t.Name, Title: "Active Directory password policy", Annotations: readOnly,
-				Description: "Password and lockout policy. domain_default: each domain's default policy from its head " +
-					"(or only domain's): minPwdLength, pwdHistoryLength, maxPwdAge, minPwdAge, pwdProperties flags, " +
-					"lockoutThreshold, lockoutDuration and lockOutObservationWindow; ages and durations are ISO 8601, " +
-					"null for never (a null lockoutDuration: until an admin unlocks). psos: without id, list the fine-grained " +
-					"password policies (PSOs) of each domain as briefs (dn, name, precedence: lower wins, minimum length, " +
-					"lockout threshold, maximum age, appliesToCount); with id (DN or objectGUID), one PSO with every " +
-					"setting and msDS-PSOAppliesTo (the users and groups it applies to). ad_user resultant_policy says which " +
-					"applies to a user.\n\n" + adSearchDoc + doc},
+				Description: readsDoc(t, "Password and lockout policy. domain_default: each domain's default policy from its head "+
+					"(or only domain's): minPwdLength, pwdHistoryLength, maxPwdAge, minPwdAge, pwdProperties flags, "+
+					"lockoutThreshold, lockoutDuration and lockOutObservationWindow; ages and durations are ISO 8601, "+
+					"null for never (a null lockoutDuration: until an admin unlocks). psos: without id, list the fine-grained "+
+					"password policies (PSOs) of each domain as briefs (dn, name, precedence: lower wins, minimum length, "+
+					"lockout threshold, maximum age, appliesToCount); with id (DN or objectGUID), one PSO with every "+
+					"setting and msDS-PSOAppliesTo (the users and groups it applies to). ad_user resultant_policy says which "+
+					"applies to a user.\n\n"+adSearchDoc) + doc},
 				visible, func(ctx context.Context, _ *mcp.CallToolRequest, pin adPolicyIn) (*mcp.CallToolResult, map[string]any, error) {
 					in := pin.read()
 					switch in.Action {
@@ -386,7 +386,7 @@ var psoSettings = []string{"msDS-PasswordSettingsPrecedence", "msDS-MinimumPassw
 
 func init() {
 	for _, a := range psoSettings {
-		adOps = append(adOps, adOp{"modify", a, "ad-password-policy", "ad_policy edit"})
+		adOps = append(adOps, adOp{"modify", a, "ad-password-policy", "ad_policy_write edit"})
 	}
 }
 
@@ -494,7 +494,7 @@ func (d Deps) psoWrite(ctx context.Context, in adPolicyIn) (map[string]any, erro
 	// Settings only: what a PSO applies to changes through apply, which checks its targets.
 	for _, k := range slices.Sorted(maps.Keys(in.Attributes)) {
 		if err := allowed(psoSettings, psoClass, k); err != nil {
-			return nil, fmt.Errorf("%w; ad_policy apply and unapply change msDS-PSOAppliesTo", err)
+			return nil, fmt.Errorf("%w; ad_policy_write apply and unapply change msDS-PSOAppliesTo", err)
 		}
 	}
 	var dns []string

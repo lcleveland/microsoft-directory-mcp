@@ -43,7 +43,7 @@ func Register(s *mcp.Server, d Deps) int {
 			"How to write the filter, query and sort of entra_* lists: OData syntax, advanced queries, and filters for common questions.")
 		n++
 	}
-	for _, t := range roster {
+	for _, t := range tools() {
 		if visible, _ := d.visibility(t); len(visible) > 0 {
 			t.add(s, d, t, visible)
 			n++

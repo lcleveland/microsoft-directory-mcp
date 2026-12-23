@@ -335,11 +335,11 @@ func entraTool(name, group, title, desc string, doc func(visible []string) strin
 		t.Actions = append(t.Actions, a.Action)
 	}
 	t.add = func(s *mcp.Server, d Deps, t Tool, visible []string) {
-		full := desc
+		full := readsDoc(t, desc)
 		if doc != nil {
 			full += doc(visible)
 		}
-		addActionTool(s, d, t, &mcp.Tool{Name: name, Title: title, Description: full + "\n\n" + entraListDoc, Annotations: readOnly}, visible,
+		addActionTool(s, d, t, &mcp.Tool{Name: t.Name, Title: title, Description: full + readsDoc(t, "\n\n"+entraListDoc), Annotations: readOnly}, visible,
 			func(ctx context.Context, _ *mcp.CallToolRequest, in entraIn) (*mcp.CallToolResult, map[string]any, error) {
 				i := slices.IndexFunc(actions, func(a entraAction) bool { return a.Name == in.Action })
 				out, err := actions[i].run(d, ctx, in)
@@ -566,13 +566,13 @@ func init() {
 			{Name: "patch", Perms: apiWritePerms, Capabilities: entraCapabilities()}, {Name: "put", Perms: apiWritePerms, Capabilities: entraCapabilities()},
 			{Name: "delete", Perms: apiWritePerms, Capabilities: entraCapabilities()}},
 			add: func(s *mcp.Server, d Deps, t Tool, visible []string) {
-				desc := "Raw Graph GET when no entra_* tool fits. get: any path under /v1.0/ or /beta/, as " +
-					"Graph returns it; a collection pages like the entra_* lists (200 at a time, next_cursor). " +
-					"BitLocker recovery keys, LAPS passwords and FileVault keys are refused. " +
-					"Beta replies carry _unstable: beta is unsupported in production and changes without notice. " +
-					"Read the entra://guide/odata-filter resource before writing a filter."
-				if len(visible) > 1 {
-					desc += entraAPIWriteDoc
+				desc := readsDoc(t, "Raw Graph GET when no entra_* tool fits. get: any path under /v1.0/ or /beta/, as "+
+					"Graph returns it; a collection pages like the entra_* lists (200 at a time, next_cursor). "+
+					"BitLocker recovery keys, LAPS passwords and FileVault keys are refused. "+
+					"Beta replies carry _unstable: beta is unsupported in production and changes without notice. "+
+					"Read the entra://guide/odata-filter resource before writing a filter.")
+				if desc == "" {
+					desc = entraAPIWriteDoc
 				}
 				addActionTool(s, d, t, &mcp.Tool{Name: t.Name, Title: "Raw Microsoft Graph read", Annotations: readOnly, Description: desc},
 					visible, func(ctx context.Context, _ *mcp.CallToolRequest, in entraAPIIn) (*mcp.CallToolResult, map[string]any, error) {

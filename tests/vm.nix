@@ -544,8 +544,13 @@ let
 
     _, listed = post({"jsonrpc": "2.0", "id": next(ids), "method": "tools/list"}, session)
     tools = sorted(t["name"] for t in listed["result"]["tools"])
-    assert tools == ["ad_api", "ad_computer", "ad_gpo", "ad_group", "ad_object", "ad_ou", "ad_policy", "ad_status", "ad_topology", "ad_user",
-                     "entra_api", "entra_app", "entra_audit", "entra_device", "entra_group", "entra_intune", "entra_license", "entra_org", "entra_role", "entra_status", "entra_user"], tools
+    assert tools == ["ad_api", "ad_api_write", "ad_computer", "ad_computer_write", "ad_gpo", "ad_gpo_write", "ad_group", "ad_group_write",
+                     "ad_object", "ad_object_write", "ad_ou", "ad_policy", "ad_policy_write", "ad_status", "ad_topology", "ad_user", "ad_user_write",
+                     "entra_api", "entra_api_write", "entra_app", "entra_audit", "entra_device", "entra_device_write", "entra_group", "entra_group_write",
+                     "entra_intune", "entra_license", "entra_org", "entra_role", "entra_status", "entra_user", "entra_user_write"], tools
+    # Every tool not named *_write is read-only, so a client can allow it without a prompt.
+    for t in listed["result"]["tools"]:
+        assert t.get("annotations", {}).get("readOnlyHint", False) != t["name"].endswith("_write"), t
 
     ad = call("ad_status", {})
     print("ad_status", json.dumps(ad))
@@ -573,8 +578,8 @@ let
     hidden = {h["tool"] + " " + h["action"]: h["reason"] for h in entra["hidden_actions"]}
     # The token has no Group.* or Device.* write permission: those entra-objects and entra-delete writes are hidden.
     # Nor Security*, ServiceHealth/ServiceMessage, DeviceManagementConfiguration/ServiceConfig, DeviceLocalCredential, IdentityRiskyServicePrincipal or Directory.Read.All.
-    assert sorted(hidden) == ["entra_defender alerts", "entra_defender incidents", "entra_device delete", "entra_device laps",
-                              "entra_group create", "entra_group delete", "entra_group edit", "entra_group restore",
+    assert sorted(hidden) == ["entra_defender alerts", "entra_defender incidents", "entra_device laps", "entra_device_write delete",
+                              "entra_group_write create", "entra_group_write delete", "entra_group_write edit", "entra_group_write restore",
                               "entra_health issues", "entra_health messages", "entra_health services",
                               "entra_intune autopilot", "entra_intune compliance", "entra_intune config_profiles",
                               "entra_policy auth_methods_policy", "entra_policy conditional_access", "entra_policy named_locations", "entra_policy security_defaults",
@@ -750,199 +755,199 @@ let
                                              "entra-licenses", "intune-device-actions", "intune-retire-wipe"], entra
 
     # entra-devices is off: disable is absent from the schema, not reported hidden, and refused if called anyway.
-    device = next(t for t in listed["result"]["tools"] if t["name"] == "entra_device")
+    device = next(t for t in listed["result"]["tools"] if t["name"] == "entra_device_write")
     assert "disable" not in device["inputSchema"]["properties"]["action"]["enum"], device
-    assert "entra_device disable" not in hidden, hidden
-    why = refused("entra_device", {"action": "disable", "id": "00000000-0000-0000-0000-000000000201", "reason": "vm-test entra-devices off"})
+    assert "entra_device_write disable" not in hidden, hidden
+    why = refused("entra_device_write", {"action": "disable", "id": "00000000-0000-0000-0000-000000000201", "reason": "vm-test entra-devices off"})
     print("entra_device disable", why)
     assert "disable" in why, why
-    api = next(t for t in listed["result"]["tools"] if t["name"] == "ad_api")
-    assert api["inputSchema"]["properties"]["action"]["enum"] == ["search", "modify", "add", "delete", "rename"], api
-    user = next(t for t in listed["result"]["tools"] if t["name"] == "ad_user")
-    assert user["inputSchema"]["properties"]["action"]["enum"][-7:] == ["disable", "enable", "unlock", "must_change", "set_expiry", "reset_password", "create"], user
+    api = next(t for t in listed["result"]["tools"] if t["name"] == "ad_api_write")
+    assert api["inputSchema"]["properties"]["action"]["enum"] == ["modify", "add", "delete", "rename"], api
+    user = next(t for t in listed["result"]["tools"] if t["name"] == "ad_user_write")
+    assert user["inputSchema"]["properties"]["action"]["enum"] == ["disable", "enable", "unlock", "must_change", "set_expiry", "reset_password", "create"], user
     # A raw delete is routed to the first-class action.
-    why = refused("ad_api", {"action": "delete", "dn": "${userDN 43}", "reason": "vm-test"})
-    assert "call ad_object delete instead" in why, why
+    why = refused("ad_api_write", {"action": "delete", "dn": "${userDN 43}", "reason": "vm-test"})
+    assert "call ad_object_write delete instead" in why, why
     # Protected: a Domain Admins member, though the bind account could write it.
-    why = refused("ad_user", {"action": "disable", "id": "vmuser200", "reason": "vm-test protected"})
+    why = refused("ad_user_write", {"action": "disable", "id": "vmuser200", "reason": "vm-test protected"})
     print("ad_user disable vmuser200", why)
     assert "protected target" in why, why
     # Raw: a password write is routed to the first-class action.
-    why = refused("ad_api", {"action": "modify", "dn": "${userDN 43}", "reason": "vm-test raw",
-                             "changes": [{"op": "replace", "attribute": "unicodePwd", "values": ["x"]}]})
+    why = refused("ad_api_write", {"action": "modify", "dn": "${userDN 43}", "reason": "vm-test raw",
+                                   "changes": [{"op": "replace", "attribute": "unicodePwd", "values": ["x"]}]})
     print("ad_api modify unicodePwd", why)
-    assert "call ad_user reset_password instead" in why, why
-    assert "reason is required" in refused("ad_user", {"action": "disable", "id": "vmuser042"})
+    assert "call ad_user_write reset_password instead" in why, why
+    assert "reason is required" in refused("ad_user_write", {"action": "disable", "id": "vmuser042"})
     # vmuser042 (synced, so Entra follows on the next cycle): disable, then enable.
     for action, enabled in (("disable", False), ("enable", True)):
-        w = call("ad_user", {"action": action, "id": "vmuser042", "reason": "vm-test " + action + " vmuser042"})
+        w = call("ad_user_write", {"action": action, "id": "vmuser042", "reason": "vm-test " + action + " vmuser042"})
         print("ad_user", action, json.dumps(w))
         assert w["dc"] == "${dcHost}:636" and not w.get("fallback"), w
         assert w["sync"].startswith("the change reaches its Entra counterpart " + synced["id"]), w
         assert call("ad_user", {"action": "get", "id": "vmuser042", "fields": ["enabled"]})["enabled"] is enabled
 
     # ad-passwords: a Domain Admins member is refused; a confirm mismatch sends nothing.
-    why = refused("ad_user", {"action": "reset_password", "id": "vmuser200", "confirm": "vmuser200", "reason": "vm-test reset protected"})
+    why = refused("ad_user_write", {"action": "reset_password", "id": "vmuser200", "confirm": "vmuser200", "reason": "vm-test reset protected"})
     print("ad_user reset_password vmuser200", why)
     assert "protected target" in why, why
     # So are a DnsAdmins member and a nested member of a --protected-groups group.
     for u, g in (("vmuser201", "CN=DnsAdmins"), ("vmuser202", "CN=vm-guarded,")):
-        why = refused("ad_user", {"action": "reset_password", "id": u, "confirm": u, "reason": "vm-test reset protected"})
+        why = refused("ad_user_write", {"action": "reset_password", "id": u, "confirm": u, "reason": "vm-test reset protected"})
         print("ad_user reset_password", u, why)
         assert "protected target" in why and g in why, why
     before = call("ad_user", {"action": "get", "id": "vm-reset", "fields": ["pwdLastSet"]})["pwdLastSet"]
-    why = refused("ad_user", {"action": "reset_password", "id": "vm-reset", "confirm": "vmuser200", "reason": "vm-test reset mismatch"})
+    why = refused("ad_user_write", {"action": "reset_password", "id": "vm-reset", "confirm": "vmuser200", "reason": "vm-test reset mismatch"})
     assert "confirm must be the target's name exactly" in why, why
     assert call("ad_user", {"action": "get", "id": "vm-reset", "fields": ["pwdLastSet"]})["pwdLastSet"] == before
     # A one-target reset, without must-change so the new password binds; the test script binds with it.
-    w = call("ad_user", {"action": "reset_password", "id": "vm-reset", "confirm": "vm-reset", "must_change": False,
-                         "reason": "vm-test reset vm-reset"})
+    w = call("ad_user_write", {"action": "reset_password", "id": "vm-reset", "confirm": "vm-reset", "must_change": False,
+                               "reason": "vm-test reset vm-reset"})
     assert w["dc"] == "${dcHost}:636" and w["must_change"] is False and len(w["password"]) >= 20, {k: v for k, v in w.items() if k != "password"}
     with open("/tmp/vm-reset-password", "w") as f:
         f.write(w["password"])
     # ad-group-membership: vmuser100 in and out of vm-team.
     for action, present in (("add_members", True), ("remove_members", False)):
-        w = call("ad_group", {"action": action, "id": "vm-team", "members": ["vmuser100"], "reason": "vm-test " + action})
+        w = call("ad_group_write", {"action": action, "id": "vm-team", "members": ["vmuser100"], "reason": "vm-test " + action})
         print("ad_group", action, json.dumps(w))
         assert w["members"] == ["${userDN 100}"] and w["dc"] == "${dcHost}:636", w
         dns = [m["dn"] for m in call("ad_group", {"action": "members", "id": "vm-team"})["results"]]
         assert ("${userDN 100}" in dns) is present, dns
 
     # A protected group: adding a plain member to Domain Admins is refused, and it stays out.
-    why = refused("ad_group", {"action": "add_members", "id": "Domain Admins", "members": ["vmuser100"], "reason": "vm-test add to protected group"})
+    why = refused("ad_group_write", {"action": "add_members", "id": "Domain Admins", "members": ["vmuser100"], "reason": "vm-test add to protected group"})
     print("ad_group add_members Domain Admins", why)
     assert "protected target" in why, why
     dns = [m["dn"] for m in call("ad_group", {"action": "members", "id": "Domain Admins"})["results"]]
     assert "${userDN 100}" not in dns, dns
 
     # ad-objects: create, edit, rename and move a user; an off-allowlist raw edit is refused.
-    w = call("ad_user", {"action": "create", "parent": "CN=Users,${base}", "name": "vm-new", "upn": "vm-new@corp.example.com",
-                         "attributes": {"displayName": "VM New"}, "reason": "vm-test create vm-new"})
+    w = call("ad_user_write", {"action": "create", "parent": "CN=Users,${base}", "name": "vm-new", "upn": "vm-new@corp.example.com",
+                               "attributes": {"displayName": "VM New"}, "reason": "vm-test create vm-new"})
     print("ad_user create", json.dumps({k: v for k, v in w.items() if k != "password"}))
     assert w["dn"] == "CN=vm-new,CN=Users,${base}" and w["must_change"] is True and len(w["password"]) >= 20, w["dn"]
     with open("/tmp/vm-new-password", "w") as f:
         f.write(w["password"])
     new = call("ad_user", {"action": "get", "id": "vm-new", "fields": ["enabled", "displayName", "pwdLastSet", "userPrincipalName"]})
     assert new["enabled"] is True and new["displayName"] == "VM New" and new["pwdLastSet"] in (None, "1601-01-01T00:00:00Z"), new
-    call("ad_object", {"action": "edit", "id": "vm-new", "attributes": {"title": "Tester", "displayName": ""}, "reason": "vm-test edit"})
+    call("ad_object_write", {"action": "edit", "id": "vm-new", "attributes": {"title": "Tester", "displayName": ""}, "reason": "vm-test edit"})
     new = call("ad_user", {"action": "get", "id": "vm-new", "fields": ["title", "displayName"]})
     assert new.get("title") == "Tester" and "displayName" not in new, new
-    why = refused("ad_api", {"action": "modify", "dn": "CN=vm-new,CN=Users,${base}", "reason": "vm-test raw spn",
-                             "changes": [{"op": "add", "attribute": "servicePrincipalName", "values": ["HTTP/vm-new"]}]})
+    why = refused("ad_api_write", {"action": "modify", "dn": "CN=vm-new,CN=Users,${base}", "reason": "vm-test raw spn",
+                                   "changes": [{"op": "add", "attribute": "servicePrincipalName", "values": ["HTTP/vm-new"]}]})
     print("ad_api modify servicePrincipalName", why)
     assert "not a write this server makes" in why, why
-    call("ad_api", {"action": "modify", "dn": "CN=vm-new,CN=Users,${base}", "reason": "vm-test raw edit",
-                    "changes": [{"op": "replace", "attribute": "description", "values": ["raw"]}]})
-    w = call("ad_object", {"action": "rename", "id": "vm-new", "name": "vm-renamed", "reason": "vm-test rename"})
+    call("ad_api_write", {"action": "modify", "dn": "CN=vm-new,CN=Users,${base}", "reason": "vm-test raw edit",
+                          "changes": [{"op": "replace", "attribute": "description", "values": ["raw"]}]})
+    w = call("ad_object_write", {"action": "rename", "id": "vm-new", "name": "vm-renamed", "reason": "vm-test rename"})
     assert call("ad_user", {"action": "get", "id": "vm-new", "fields": ["description"]}) == {"dn": "CN=vm-renamed,CN=Users,${base}", "description": "raw"}
-    w = call("ad_object", {"action": "move", "id": "vm-new", "parent": "OU=vm-ou,${base}", "reason": "vm-test move"})
+    w = call("ad_object_write", {"action": "move", "id": "vm-new", "parent": "OU=vm-ou,${base}", "reason": "vm-test move"})
     print("ad_object move", json.dumps(w))
     assert "warning" not in w, w
     assert call("ad_user", {"action": "get", "id": "vm-new", "fields": ["name"]})["dn"] == "CN=vm-renamed,OU=vm-ou,${base}"
 
     # ad-delete: a confirm mismatch sends nothing; delete, then restore from search_deleted.
-    assert "confirm must be" in refused("ad_object", {"action": "delete", "id": "vm-new", "confirm": "vm-renamed", "reason": "vm-test delete mismatch"})
-    w = call("ad_object", {"action": "delete", "id": "vm-new", "confirm": "vm-new", "reason": "vm-test delete"})
+    assert "confirm must be" in refused("ad_object_write", {"action": "delete", "id": "vm-new", "confirm": "vm-renamed", "reason": "vm-test delete mismatch"})
+    w = call("ad_object_write", {"action": "delete", "id": "vm-new", "confirm": "vm-new", "reason": "vm-test delete"})
     print("ad_object delete", json.dumps(w))
     assert "sync" in w["warning"], w
     refused("ad_user", {"action": "get", "id": "vm-new"})
     gone = call("ad_object", {"action": "search_deleted", "filter": "(sAMAccountName=vm-new)"})["results"]
     print("search_deleted", json.dumps(gone))
     assert len(gone) == 1 and gone[0]["lastKnownParent"] == "OU=vm-ou,${base}", gone
-    w = call("ad_object", {"action": "restore", "id": gone[0]["dn"], "reason": "vm-test restore"})
+    w = call("ad_object_write", {"action": "restore", "id": gone[0]["dn"], "reason": "vm-test restore"})
     print("ad_object restore", json.dumps(w))
     assert w["restored_as"] == "CN=vm-renamed,OU=vm-ou,${base}", w
     assert call("ad_user", {"action": "get", "id": "vm-new", "fields": ["objectGUID"]})["objectGUID"] == gone[0]["objectGUID"]
 
     # ad-password-policy: applying vm-pso to Domain Admins is refused, and vm-pso still applies to vm-team alone.
     vm_pso = "CN=vm-pso,CN=Password Settings Container,CN=System,${base}"
-    why = refused("ad_policy", {"action": "apply", "id": vm_pso, "applies_to": ["Domain Admins"], "reason": "vm-test pso protected"})
+    why = refused("ad_policy_write", {"action": "apply", "id": vm_pso, "applies_to": ["Domain Admins"], "reason": "vm-test pso protected"})
     print("ad_policy apply Domain Admins", why)
     assert "protected target" in why, why
     assert call("ad_policy", {"action": "psos", "id": vm_pso})["msDS-PSOAppliesTo"] == ["CN=vm-team,CN=Users,${base}"]
 
     # ad-gpo-links: unlink vm-gpo-a from vm-ou, link it back enforced; links reflects each. The DC OU is refused.
-    why = refused("ad_gpo", {"action": "link", "id": "OU=Domain Controllers,${base}", "gpo": "${gpoA}", "reason": "vm-test link dc ou"})
+    why = refused("ad_gpo_write", {"action": "link", "id": "OU=Domain Controllers,${base}", "gpo": "${gpoA}", "reason": "vm-test link dc ou"})
     print("ad_gpo link Domain Controllers", why)
     assert "protected target" in why, why
-    w = call("ad_gpo", {"action": "unlink", "id": "OU=vm-ou,${base}", "gpo": "${gpoA}", "reason": "vm-test unlink"})
+    w = call("ad_gpo_write", {"action": "unlink", "id": "OU=vm-ou,${base}", "gpo": "${gpoA}", "reason": "vm-test unlink"})
     print("ad_gpo unlink", json.dumps(w))
     assert [x["gpo"].lower() for x in w["links"]] == ["${lib.toLower (gpoDN gpoB)}"] and w["dc"] == "${dcHost}:636", w
-    w = call("ad_gpo", {"action": "link", "id": "OU=vm-ou,${base}", "gpo": "${gpoA}", "enforced": True, "reason": "vm-test link"})
+    w = call("ad_gpo_write", {"action": "link", "id": "OU=vm-ou,${base}", "gpo": "${gpoA}", "enforced": True, "reason": "vm-test link"})
     print("ad_gpo link", json.dumps(w))
     links = call("ad_gpo", {"action": "links", "id": "OU=vm-ou,${base}"})
     assert [(x["displayName"], x["link_order"], x["enforced"]) for x in links["links"]] == [("vm-gpo-b", 1, True), ("vm-gpo-a", 2, True)], links
     assert [x["displayName"] for x in links["inheritance"]] == ["vm-gpo-b", "vm-gpo-a", "Default Domain Policy"], links
 
     # ad-gpo-links on the domain head (isCriticalSystemObject): link, unlink and block inheritance, then put it back.
-    w = call("ad_gpo", {"action": "link", "id": "${base}", "gpo": "${gpoA}", "reason": "vm-test link domain head"})
+    w = call("ad_gpo_write", {"action": "link", "id": "${base}", "gpo": "${gpoA}", "reason": "vm-test link domain head"})
     print("ad_gpo link domain head", json.dumps(w))
     assert [x["displayName"] for x in call("ad_gpo", {"action": "links", "domain": "corp.example.com"})["links"]] == ["Default Domain Policy", "vm-gpo-a"], w
-    w = call("ad_gpo", {"action": "unlink", "id": "${base}", "gpo": "${gpoA}", "reason": "vm-test unlink domain head"})
+    w = call("ad_gpo_write", {"action": "unlink", "id": "${base}", "gpo": "${gpoA}", "reason": "vm-test unlink domain head"})
     assert "${lib.toLower (gpoDN gpoA)}" not in [x["gpo"].lower() for x in w["links"]] and len(w["links"]) == 1, w
-    call("ad_gpo", {"action": "block_inheritance", "id": "${base}", "reason": "vm-test block domain head"})
+    call("ad_gpo_write", {"action": "block_inheritance", "id": "${base}", "reason": "vm-test block domain head"})
     assert call("ad_gpo", {"action": "links", "domain": "corp.example.com"})["block_inheritance"]
-    call("ad_gpo", {"action": "block_inheritance", "id": "${base}", "block": False, "reason": "vm-test unblock domain head"})
+    call("ad_gpo_write", {"action": "block_inheritance", "id": "${base}", "block": False, "reason": "vm-test unblock domain head"})
     assert not call("ad_gpo", {"action": "links", "domain": "corp.example.com"})["block_inheritance"]
 
     # entra-account-state: the synced user's disable is refused and routed to AD; a cloud user's goes through.
-    why = refused("entra_user", {"action": "disable", "id": synced["id"], "reason": "vm-test entra synced"})
+    why = refused("entra_user_write", {"action": "disable", "id": synced["id"], "reason": "vm-test entra synced"})
     print("entra_user disable synced", why)
-    assert "call ad_user disable or enable on " + by_upn["dn"] in why, why
-    w = call("entra_user", {"action": "disable", "id": "entra-user3@example.com", "reason": "vm-test entra disable"})
+    assert "call ad_user_write disable or enable on " + by_upn["dn"] in why, why
+    w = call("entra_user_write", {"action": "disable", "id": "entra-user3@example.com", "reason": "vm-test entra disable"})
     print("entra_user disable", json.dumps(w))
     assert w["id"] == "00000000-0000-0000-0000-000000000103" and w["endpoint"] == "PATCH /v1.0/users/entra-user3@example.com", w
     assert call("entra_user", {"action": "get", "id": w["id"]})["accountEnabled"] is False
 
     # entra-credentials: the synced user's reset is refused and routed to AD; a cloud user's goes through.
-    why = refused("entra_user", {"action": "reset_password", "id": synced["id"], "confirm": "synced-user@example.com", "reason": "vm-test entra reset synced"})
+    why = refused("entra_user_write", {"action": "reset_password", "id": synced["id"], "confirm": "synced-user@example.com", "reason": "vm-test entra reset synced"})
     print("entra_user reset_password synced", why)
-    assert "call ad_user reset_password on " + by_upn["dn"] in why and "not written back" in why, why
-    w = call("entra_user", {"action": "reset_password", "id": "entra-user2@example.com", "confirm": "entra-user2@example.com", "reason": "vm-test entra reset"})
+    assert "call ad_user_write reset_password on " + by_upn["dn"] in why and "not written back" in why, why
+    w = call("entra_user_write", {"action": "reset_password", "id": "entra-user2@example.com", "confirm": "entra-user2@example.com", "reason": "vm-test entra reset"})
     assert w["endpoint"] == "PATCH /v1.0/users/entra-user2@example.com" and w["must_change"] is True and len(w["password"]) >= 20, w
     with open("/tmp/vm-entra-password", "w") as fh:
         fh.write(w["password"])
 
     # entra-objects and entra-delete: create a cloud user, edit it, delete it with confirm and restore it.
-    w = call("entra_user", {"action": "create", "name": "VM New", "upn": "vm-entra-new@example.com", "properties": {"jobTitle": "Tester"},
-                            "reason": "vm-test entra create"})
+    w = call("entra_user_write", {"action": "create", "name": "VM New", "upn": "vm-entra-new@example.com", "properties": {"jobTitle": "Tester"},
+                                  "reason": "vm-test entra create"})
     assert w["endpoint"] == "POST /v1.0/users" and w["must_change"] is True and len(w["password"]) >= 20, w
     new = w["id"]
     with open("/tmp/vm-entra-new-password", "w") as fh:
         fh.write(w["password"])
-    call("entra_user", {"action": "edit", "id": new, "properties": {"department": "QA", "jobTitle": ""}, "reason": "vm-test entra edit"})
+    call("entra_user_write", {"action": "edit", "id": new, "properties": {"department": "QA", "jobTitle": ""}, "reason": "vm-test entra edit"})
     got = call("entra_user", {"action": "get", "id": new})
     print("entra_user get created", json.dumps(got))
     assert got["displayName"] == "VM New" and got["department"] == "QA" and "jobTitle" not in got, got
-    why = refused("entra_user", {"action": "edit", "id": synced["id"], "properties": {"jobTitle": "x"}, "reason": "vm-test entra edit synced"})
+    why = refused("entra_user_write", {"action": "edit", "id": synced["id"], "properties": {"jobTitle": "x"}, "reason": "vm-test entra edit synced"})
     print("entra_user edit synced", why)
-    assert "call ad_object edit on " + by_upn["dn"] in why, why
-    why = refused("entra_user", {"action": "delete", "id": new, "confirm": "entra-user1@example.com", "reason": "vm-test entra delete mismatch"})
+    assert "call ad_object_write edit on " + by_upn["dn"] in why, why
+    why = refused("entra_user_write", {"action": "delete", "id": new, "confirm": "entra-user1@example.com", "reason": "vm-test entra delete mismatch"})
     assert 'confirm must be the target\'s userPrincipalName: ' + new + ' is "vm-entra-new@example.com"' in why, why
-    w = call("entra_user", {"action": "delete", "id": new, "confirm": "vm-entra-new@example.com", "reason": "vm-test entra delete"})
+    w = call("entra_user_write", {"action": "delete", "id": new, "confirm": "vm-entra-new@example.com", "reason": "vm-test entra delete"})
     assert w["endpoint"] == "DELETE /v1.0/users/" + new, w
     refused("entra_user", {"action": "get", "id": new})
-    w = call("entra_user", {"action": "restore", "id": new, "reason": "vm-test entra restore"})
+    w = call("entra_user_write", {"action": "restore", "id": new, "reason": "vm-test entra restore"})
     assert w["endpoint"] == "POST /v1.0/directory/deletedItems/" + new + "/restore" and w["name"] == "vm-entra-new@example.com", w
     assert call("entra_user", {"action": "get", "id": new})["department"] == "QA"
 
     # entra-licenses: a licence is assigned to the synced user and removed; licences are Entra's even on a synced user.
     sku = "00000000-0000-0000-0000-0000000000c1"
-    w = call("entra_user", {"action": "assign_license", "id": synced["id"], "skus": [sku], "reason": "vm-test entra assign"})
+    w = call("entra_user_write", {"action": "assign_license", "id": synced["id"], "skus": [sku], "reason": "vm-test entra assign"})
     assert w["endpoint"] == "POST /v1.0/users/" + synced["id"] + "/assignLicense" and w["skus"] == [sku], w
     lic = call("entra_user", {"action": "licenses", "id": synced["id"]})
     print("entra_user licenses synced", json.dumps(lic))
     assert [x["skuPartNumber"] for x in lic["assignedLicenses"]] == ["EXCHANGESTANDARD"], lic
-    call("entra_user", {"action": "remove_license", "id": synced["id"], "skus": [sku], "reason": "vm-test entra remove"})
+    call("entra_user_write", {"action": "remove_license", "id": synced["id"], "skus": [sku], "reason": "vm-test entra remove"})
     assert call("entra_user", {"action": "licenses", "id": synced["id"]})["assignedLicenses"] == []
 
     # Intune: a sync is dispatched to the managed device; a wipe whose confirm is not its deviceName sends nothing.
     md = call("entra_device", {"action": "managed_search"})["results"][0]
-    w = call("entra_device", {"action": "sync", "id": md["id"], "reason": "vm-test intune sync"})
+    w = call("entra_device_write", {"action": "sync", "id": md["id"], "reason": "vm-test intune sync"})
     print("entra_device sync", json.dumps(w))
     assert w["endpoint"] == "POST /v1.0/deviceManagement/managedDevices/" + md["id"] + "/syncDevice" and w["name"] == "vm-laptop", w
     assert "do not repeat" in w["dispatched"], w
-    why = refused("entra_device", {"action": "wipe", "id": md["id"], "confirm": "vm-desktop", "reason": "vm-test intune wipe mismatch"})
+    why = refused("entra_device_write", {"action": "wipe", "id": md["id"], "confirm": "vm-desktop", "reason": "vm-test intune wipe mismatch"})
     assert "confirm must be the target's deviceName" in why, why
     print("ok")
   '';

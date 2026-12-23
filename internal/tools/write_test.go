@@ -42,18 +42,18 @@ func TestClassifyAD(t *testing.T) {
 		{"modify", "member", "group", false, "ad-group-membership", ""},
 		{"delete", "", "user", false, "ad-delete", ""},
 		// Raw: a first-class write is routed to its action.
-		{"modify", "userAccountControl", "user", true, "", "call ad_user or ad_computer disable or enable instead"},
-		{"modify", "unicodePwd", "user", true, "", "call ad_user reset_password instead (the ad-passwords capability)"},
-		{"modify", "gPLink", "organizationalUnit", true, "", "call ad_gpo link instead"},
-		{"modify", "gPOptions", "organizationalUnit", true, "", "call ad_gpo block_inheritance instead (the ad-gpo-links capability)"},
+		{"modify", "userAccountControl", "user", true, "", "call ad_user_write or ad_computer_write disable or enable instead"},
+		{"modify", "unicodePwd", "user", true, "", "call ad_user_write reset_password instead (the ad-passwords capability)"},
+		{"modify", "gPLink", "organizationalUnit", true, "", "call ad_gpo_write link instead"},
+		{"modify", "gPOptions", "organizationalUnit", true, "", "call ad_gpo_write block_inheritance instead (the ad-gpo-links capability)"},
 		{"modify", "gPLink", "organizationalUnit", false, "ad-gpo-links", ""},
 		{"modify", "msDS-PSOAppliesTo", "msDS-PasswordSettings", false, "ad-password-policy", ""},
 		{"modify", "msDS-LockoutThreshold", "msDS-PasswordSettings", false, "ad-password-policy", ""},
-		{"modify", "msDS-MinimumPasswordLength", "msDS-PasswordSettings", true, "", "call ad_policy edit instead"},
+		{"modify", "msDS-MinimumPasswordLength", "msDS-PasswordSettings", true, "", "call ad_policy_write edit instead"},
 		{"modify", "description", "msDS-PasswordSettings", false, "", "not a write this server makes"},
-		{"add", "", "", true, "", "call ad_user, ad_group or ad_computer create instead"},
-		{"delete", "", "", true, "", "call ad_object delete instead"},
-		{"rename", "", "", true, "", "call ad_object rename or move instead"},
+		{"add", "", "", true, "", "call ad_user_write, ad_group_write or ad_computer_write create instead"},
+		{"delete", "", "", true, "", "call ad_object_write delete instead"},
+		{"rename", "", "", true, "", "call ad_object_write rename or move instead"},
 		// Raw: the ad-objects allowlist, by class, and nothing else.
 		{"modify", "description", "user", true, "ad-objects", ""},
 		{"modify", "description", "group", true, "", "not a write this server makes"},
@@ -180,7 +180,7 @@ func TestWriteRefusals(t *testing.T) {
 		{"raw unicodePwd", adaEntry(nil), []string{"ad-account-state", "ad-objects"}, func(d Deps) (map[string]any, error) {
 			return d.apiModify(context.Background(), adAPIIn{DN: ada, writeIn: writeIn{Reason: "r"},
 				Changes: []adChange{{Op: "replace", Attribute: "unicodePwd", Values: []string{"secret"}}}})
-		}, "call ad_user reset_password instead"},
+		}, "call ad_user_write reset_password instead"},
 		{"raw unmapped", adaEntry(nil), []string{"ad-objects"}, func(d Deps) (map[string]any, error) {
 			return d.apiModify(context.Background(), adAPIIn{DN: ada, writeIn: writeIn{Reason: "r"},
 				Changes: []adChange{{Op: "add", Attribute: "servicePrincipalName", Values: []string{"HTTP/x"}}}})
@@ -275,19 +275,21 @@ func TestAccountStateRegisters(t *testing.T) {
 	ctx := context.Background()
 	got := listed(t, cs)
 	for name, want := range map[string][]string{
-		"ad_user":     {"search", "get", "resultant_policy", "lockout", "last_logon", "disable", "enable", "unlock", "must_change", "set_expiry"},
-		"ad_computer": {"search", "get", "last_logon", "disable", "enable", "set_expiry"},
-		"ad_api":      {"search", "modify"},
-		"ad_group":    {"search", "get", "members"},
+		"ad_user":           {"search", "get", "resultant_policy", "lockout", "last_logon"},
+		"ad_user_write":     {"disable", "enable", "unlock", "must_change", "set_expiry"},
+		"ad_computer_write": {"disable", "enable", "set_expiry"},
+		"ad_api":            {"search"},
+		"ad_api_write":      {"modify"},
+		"ad_group":          {"search", "get", "members"},
 	} {
 		if !slices.Equal(got[name], want) {
 			t.Errorf("%s: %v, want %v", name, got[name], want)
 		}
 	}
 	for name, want := range map[string][]string{
-		"ad_user":     {"reason", "expires"},
-		"ad_computer": {"reason", "expires"},
-		"ad_api":      {"reason", "dn", "changes"},
+		"ad_user_write":     {"reason", "expires"},
+		"ad_computer_write": {"reason", "expires"},
+		"ad_api_write":      {"reason", "dn", "changes"},
 	} {
 		p := props(t, cs, name)
 		for _, w := range want {
@@ -299,10 +301,15 @@ func TestAccountStateRegisters(t *testing.T) {
 			t.Errorf("%s shows a parameter of a write it lacks: %v", name, p)
 		}
 	}
-	if p := props(t, cs, "ad_group"); slices.Contains(p, "reason") {
-		t.Errorf("ad_group, with no write, has reason: %v", p)
+	for _, name := range []string{"ad_group", "ad_user", "ad_api"} {
+		if p := props(t, cs, name); slices.Contains(p, "reason") {
+			t.Errorf("%s, with no write, has reason: %v", name, p)
+		}
 	}
-	res, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: "ad_api", Arguments: map[string]any{"action": "delete", "dn": ada, "reason": "r"}})
+	if _, ok := got["ad_group_write"]; ok {
+		t.Error("ad_group_write registered with none of its writes enabled")
+	}
+	res, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: "ad_api_write", Arguments: map[string]any{"action": "delete", "dn": ada, "reason": "r"}})
 	if err != nil || !res.IsError {
 		t.Errorf("ad_api delete ran: %v %+v", err, res)
 	}
@@ -464,14 +471,14 @@ func TestPasswordsAndMembershipRegister(t *testing.T) {
 	cs := writeSession(t, "ad-passwords", "ad-group-membership")
 	got := listed(t, cs)
 	for name, want := range map[string][]string{
-		"ad_user":  {"search", "get", "resultant_policy", "lockout", "last_logon", "reset_password"},
-		"ad_group": {"search", "get", "members", "add_members", "remove_members"},
+		"ad_user_write":  {"reset_password"},
+		"ad_group_write": {"add_members", "remove_members"},
 	} {
 		if !slices.Equal(got[name], want) {
 			t.Errorf("%s: %v, want %v", name, got[name], want)
 		}
 	}
-	for name, want := range map[string][]string{"ad_user": {"reason", "confirm", "must_change"}, "ad_group": {"reason", "members"}} {
+	for name, want := range map[string][]string{"ad_user_write": {"reason", "confirm", "must_change"}, "ad_group_write": {"reason", "members"}} {
 		p := props(t, cs, name)
 		for _, w := range want {
 			if !slices.Contains(p, w) {
@@ -486,7 +493,7 @@ func TestPasswordsAndMembershipRegister(t *testing.T) {
 
 // The ad-objects allowlist is descriptive only, per class: nothing that
 // grants access, delegates, or changes sign-in is ever on it, and ad_api
-// and ad_object edit refuse anything off it.
+// and ad_object_write edit refuse anything off it.
 func TestObjectAllowlist(t *testing.T) {
 	for class, attrs := range adObjectAttrs {
 		for _, never := range []string{"userAccountControl", "servicePrincipalName", "msDS-KeyCredentialLink", "sIDHistory",
@@ -655,19 +662,20 @@ func TestObjectsAndDeleteRegister(t *testing.T) {
 	cs := writeSession(t, "ad-objects", "ad-delete")
 	got := listed(t, cs)
 	for name, want := range map[string][]string{
-		"ad_user":     {"search", "get", "resultant_policy", "lockout", "last_logon", "create"},
-		"ad_computer": {"search", "get", "last_logon", "create"},
-		"ad_group":    {"search", "get", "members", "create"},
-		"ad_object":   {"get", "search_deleted", "edit", "rename", "move", "delete", "restore"},
+		"ad_user_write":     {"create"},
+		"ad_computer_write": {"create"},
+		"ad_group_write":    {"create"},
+		"ad_object":         {"get", "search_deleted"},
+		"ad_object_write":   {"edit", "rename", "move", "delete", "restore"},
 	} {
 		if !slices.Equal(got[name], want) {
 			t.Errorf("%s: %v, want %v", name, got[name], want)
 		}
 	}
 	for name, want := range map[string][]string{
-		"ad_user":   {"reason", "parent", "name", "sam_account_name", "upn", "attributes"},
-		"ad_group":  {"reason", "parent", "name", "group_scope", "distribution"},
-		"ad_object": {"reason", "confirm", "parent", "name", "attributes"},
+		"ad_user_write":   {"reason", "parent", "name", "sam_account_name", "upn", "attributes"},
+		"ad_group_write":  {"reason", "parent", "name", "group_scope", "distribution"},
+		"ad_object_write": {"reason", "confirm", "parent", "name", "attributes"},
 	} {
 		p := props(t, cs, name)
 		for _, w := range want {
@@ -675,7 +683,7 @@ func TestObjectsAndDeleteRegister(t *testing.T) {
 				t.Errorf("%s lacks %s: %v", name, w, p)
 			}
 		}
-		if slices.Contains(p, "must_change") || slices.Contains(p, "members") || name != "ad_object" && slices.Contains(p, "confirm") {
+		if slices.Contains(p, "must_change") || slices.Contains(p, "members") || name != "ad_object_write" && slices.Contains(p, "confirm") {
 			t.Errorf("%s shows a parameter of a write it lacks: %v", name, p)
 		}
 	}
@@ -809,7 +817,7 @@ func TestPSOWrites(t *testing.T) {
 		{"edit off the allowlist", entry(), adPolicyIn{ActionParam: ActionParam{"edit"}, ID: pso, writeIn: writeIn{Reason: "r"},
 			Attributes: map[string]string{"description": "x"}}, "not an attribute this server sets"},
 		{"edit pointing it at Domain Admins", entry(), adPolicyIn{ActionParam: ActionParam{"edit"}, ID: pso, writeIn: writeIn{Reason: "r"},
-			Attributes: map[string]string{"msDS-PSOAppliesTo": da, "msDS-MinimumPasswordLength": "1", "msDS-LockoutThreshold": "0"}}, "ad_policy apply"},
+			Attributes: map[string]string{"msDS-PSOAppliesTo": da, "msDS-MinimumPasswordLength": "1", "msDS-LockoutThreshold": "0"}}, "ad_policy_write apply"},
 		{"apply nothing", entry(), in("apply"), "takes 1 to 20"},
 		{"apply to a universal group", entry(), in("apply", "CN=universal,CN=Users,DC=corp,DC=example,DC=com"), "a user or global security group"},
 		{"capability off", entry(), in("apply", team), "needs the ad-password-policy capability"},
@@ -893,17 +901,19 @@ func TestPolicyWritesRegister(t *testing.T) {
 	cs := writeSession(t, "ad-gpo-links", "ad-password-policy")
 	got := listed(t, cs)
 	for name, want := range map[string][]string{
-		"ad_gpo":    {"search", "get", "links", "link", "unlink", "block_inheritance"},
-		"ad_policy": {"domain_default", "psos", "create", "edit", "apply", "unapply"},
-		"ad_ou":     {"search", "get", "tree"},
+		"ad_gpo":          {"search", "get", "links"},
+		"ad_gpo_write":    {"link", "unlink", "block_inheritance"},
+		"ad_policy":       {"domain_default", "psos"},
+		"ad_policy_write": {"create", "edit", "apply", "unapply"},
+		"ad_ou":           {"search", "get", "tree"},
 	} {
 		if !slices.Equal(got[name], want) {
 			t.Errorf("%s: %v, want %v", name, got[name], want)
 		}
 	}
 	for name, want := range map[string][]string{
-		"ad_gpo":    {"reason", "gpo", "link_order", "enforced", "enabled", "block"},
-		"ad_policy": {"reason", "name", "attributes", "applies_to"},
+		"ad_gpo_write":    {"reason", "gpo", "link_order", "enforced", "enabled", "block"},
+		"ad_policy_write": {"reason", "name", "attributes", "applies_to"},
 	} {
 		p := props(t, cs, name)
 		for _, w := range want {
@@ -911,7 +921,7 @@ func TestPolicyWritesRegister(t *testing.T) {
 				t.Errorf("%s lacks %s: %v", name, w, p)
 			}
 		}
-		if slices.Contains(p, "parent") || slices.Contains(p, "confirm") || name == "ad_gpo" && slices.Contains(p, "attributes") {
+		if slices.Contains(p, "parent") || slices.Contains(p, "confirm") || name == "ad_gpo_write" && slices.Contains(p, "attributes") {
 			t.Errorf("%s shows a parameter of a write it lacks: %v", name, p)
 		}
 	}
@@ -950,12 +960,12 @@ func TestRefusedWritesAudited(t *testing.T) {
 		args map[string]any
 		want []string
 	}{
-		{"ad_api", map[string]any{"action": "add", "dn": "CN=x,DC=example,DC=com", "reason": "probe"},
+		{"ad_api_write", map[string]any{"action": "add", "dn": "CN=x,DC=example,DC=com", "reason": "probe"},
 			[]string{`msg="ad write"`, "tool=ad_api", "action=add", `target="CN=x,DC=example,DC=com"`, "reason=probe", `outcome="refused: `}},
-		{"entra_api", map[string]any{"action": "post", "path": "/v1.0/roleManagement/directory/roleAssignments", "reason": "probe"},
+		{"entra_api_write", map[string]any{"action": "post", "path": "/v1.0/roleManagement/directory/roleAssignments", "reason": "probe"},
 			[]string{`msg="entra write"`, "tool=entra_api", "action=post", "target=/v1.0/roleManagement/directory/roleAssignments", "reason=probe", `outcome="refused: `}},
 		// Refused inside the rails: logged there as not sent, not again here.
-		{"entra_api", map[string]any{"action": "patch", "path": "/v1.0/users/" + u1, "reason": "probe", "body": map[string]any{"accountEnabled": false}},
+		{"entra_api_write", map[string]any{"action": "patch", "path": "/v1.0/users/" + u1, "reason": "probe", "body": map[string]any{"accountEnabled": false}},
 			[]string{`outcome="not sent"`}},
 	} {
 		buf.Reset()

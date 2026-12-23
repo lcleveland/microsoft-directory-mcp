@@ -48,6 +48,42 @@ var roster []Tool
 
 func (t Tool) side() string { return strings.SplitN(t.Name, "_", 2)[0] }
 
+// writeSuffix ends the name of every tool that writes, and of no other, so a
+// client can allow the reads and ask before each write by name alone.
+const writeSuffix = "_write"
+
+// tools is the roster with each tool's writes split off into <name>_write,
+// registered from the same code. A tool of only reads keeps its name.
+func tools() []Tool {
+	var out []Tool
+	for _, t := range roster {
+		r, w := t, t
+		r.Actions, w.Actions, w.Name = nil, nil, t.Name+writeSuffix
+		for _, a := range t.Actions {
+			if len(a.Capabilities) > 0 {
+				w.Actions = append(w.Actions, a)
+			} else {
+				r.Actions = append(r.Actions, a)
+			}
+		}
+		for _, x := range []Tool{r, w} {
+			if len(x.Actions) > 0 {
+				out = append(out, x)
+			}
+		}
+	}
+	return out
+}
+
+// readsDoc is doc on a read tool and "" on a _write one, which describes
+// only its writes.
+func readsDoc(t Tool, doc string) string {
+	if strings.HasSuffix(t.Name, writeSuffix) {
+		return ""
+	}
+	return doc
+}
+
 // Hidden is an action the probe hid, and why.
 type Hidden struct {
 	Tool   string `json:"tool"`
@@ -153,8 +189,16 @@ func addActionTool[In interface{ action() string }, Out any](s *mcp.Server, d De
 		}
 	}
 	if len(writes) > 0 {
+		if !strings.HasSuffix(def.Name, writeSuffix) {
+			panic(def.Name + ": a tool with writes must be named *" + writeSuffix) // fail closed: clients allow by name
+		}
 		ann := *writeAnnotations
 		def.Annotations = &ann
+		base := strings.TrimSuffix(def.Name, writeSuffix)
+		def.Title = cmp.Or(def.Title, base) + " (writes)"
+		def.Description = "Writes; read with " + base + ".\n\n" + strings.TrimSpace(def.Description)
+	} else {
+		def.Annotations = readOnly // fail closed: a tool not named *_write is allowed without a prompt
 	}
 	def.InputSchema = schema
 	mcp.AddTool(s, def, func(ctx context.Context, req *mcp.CallToolRequest, in In) (_ *mcp.CallToolResult, _ Out, err error) {
@@ -185,7 +229,8 @@ func (d Deps) refused(tool, action string, in any, err error) {
 	b, _ := json.Marshal(in)
 	_ = json.Unmarshal(b, &f)
 	side, _, _ := strings.Cut(tool, "_")
-	d.log().Warn(side+" write", "tool", tool, "action", action, "target", cmp.Or(f.ID, f.DN, f.Path, f.UPN, f.Name),
+	// The roster name, as the rails log it, so one tool's audit lines match.
+	d.log().Warn(side+" write", "tool", strings.TrimSuffix(tool, writeSuffix), "action", action, "target", cmp.Or(f.ID, f.DN, f.Path, f.UPN, f.Name),
 		"reason", strings.TrimSpace(f.Reason), "outcome", "refused: "+err.Error())
 }
 
@@ -230,7 +275,7 @@ func (d Deps) report(side string) Visibility {
 			v.EnabledCapabilities = append(v.EnabledCapabilities, c)
 		}
 	}
-	for _, t := range roster {
+	for _, t := range tools() {
 		if t.side() != side {
 			continue
 		}

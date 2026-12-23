@@ -539,7 +539,7 @@ func adReadTool(name, group, title, desc string, k adKind, extra ...adExtra) Too
 					docs += x.doc
 				}
 			}
-			addActionTool(s, d, t, &mcp.Tool{Name: name, Title: title, Description: desc + "\n\n" + adSearchDoc + accountStateDoc(visible) + resetDoc(visible) +
+			addActionTool(s, d, t, &mcp.Tool{Name: t.Name, Title: title, Description: readsDoc(t, desc+"\n\n"+adSearchDoc) + accountStateDoc(visible) + resetDoc(visible) +
 				createDoc(class, visible) + docs,
 				Annotations: readOnly}, visible,
 				func(ctx context.Context, _ *mcp.CallToolRequest, in adIn) (*mcp.CallToolResult, map[string]any, error) {
@@ -586,10 +586,10 @@ func init() {
 					desc = membershipDoc + desc
 				}
 				addActionTool(s, d, t, &mcp.Tool{Name: t.Name, Title: "Active Directory groups", Annotations: readOnly,
-					Description: "Groups of the forest. search: list groups as briefs (dn, sAMAccountName, displayName, " +
-						"groupType scope and type, description, objectSid). get: one group by id, with managedBy, memberCount, " +
-						"memberOf (first 100) and adminCount, but not its members. members: the group's members as briefs " +
-						"of their own kind, 200 a page; transitive=true lists nested members too (each once), found per domain by its own DCs, so a member nested through a group of another domain can be missed: walk such groups' direct members to be sure." + counterpartDoc + "\n\n" + adSearchDoc + desc},
+					Description: readsDoc(t, "Groups of the forest. search: list groups as briefs (dn, sAMAccountName, displayName, "+
+						"groupType scope and type, description, objectSid). get: one group by id, with managedBy, memberCount, "+
+						"memberOf (first 100) and adminCount, but not its members. members: the group's members as briefs "+
+						"of their own kind, 200 a page; transitive=true lists nested members too (each once), found per domain by its own DCs, so a member nested through a group of another domain can be missed: walk such groups' direct members to be sure."+counterpartDoc+"\n\n"+adSearchDoc) + desc},
 					visible, func(ctx context.Context, _ *mcp.CallToolRequest, in adGroupIn) (*mcp.CallToolResult, map[string]any, error) {
 						var (
 							out map[string]any
@@ -627,10 +627,10 @@ func init() {
 			{Name: "restore", Capabilities: []string{"ad-delete"}}},
 			add: func(s *mcp.Server, d Deps, t Tool, visible []string) {
 				addActionTool(s, d, t, &mcp.Tool{Name: t.Name, Title: "Any Active Directory object", Annotations: readOnly,
-					Description: "Any object of the forest. get: one object of any class by id (dn, objectClass, name, " +
-						"sAMAccountName, displayName, objectSid, objectGUID, whenCreated, whenChanged; fields for more). " +
-						"search_deleted: deleted objects still in each domain's Deleted Objects container, with " +
-						"lastKnownParent, narrowed by query or filter.\n\n" + adSearchDoc + objectWriteDoc(visible)},
+					Description: readsDoc(t, "Any object of the forest. get: one object of any class by id (dn, objectClass, name, "+
+						"sAMAccountName, displayName, objectSid, objectGUID, whenCreated, whenChanged; fields for more). "+
+						"search_deleted: deleted objects still in each domain's Deleted Objects container, with "+
+						"lastKnownParent, narrowed by query or filter.\n\n"+adSearchDoc) + objectWriteDoc(visible)},
 					visible, func(ctx context.Context, _ *mcp.CallToolRequest, in adIn) (*mcp.CallToolResult, map[string]any, error) {
 						var (
 							out map[string]any
@@ -660,13 +660,13 @@ func init() {
 			{Name: "add", Capabilities: []string{"ad-objects"}}, {Name: "delete", Capabilities: []string{"ad-delete"}},
 			{Name: "rename", Capabilities: []string{"ad-objects"}}},
 			add: func(s *mcp.Server, d Deps, t Tool, visible []string) {
-				desc := "Raw LDAP search when no ad_* tool fits. search: base (a DN), scope, filter and " +
-					"attributes, against a domain controller of the domain owning base (configuration and schema go " +
-					"to the forest root domain). Values are decoded as in the other ad_* tools; pages of 200 " +
-					"with next_cursor. LAPS passwords and BitLocker recovery data are never returned, and filters or attributes " +
-					"naming them are refused. Read the ad://guide/ldap-filter resource before writing a filter."
-				if len(visible) > 1 {
-					desc += adAPIWriteDoc
+				desc := readsDoc(t, "Raw LDAP search when no ad_* tool fits. search: base (a DN), scope, filter and "+
+					"attributes, against a domain controller of the domain owning base (configuration and schema go "+
+					"to the forest root domain). Values are decoded as in the other ad_* tools; pages of 200 "+
+					"with next_cursor. LAPS passwords and BitLocker recovery data are never returned, and filters or attributes "+
+					"naming them are refused. Read the ad://guide/ldap-filter resource before writing a filter.")
+				if desc == "" {
+					desc = adAPIWriteDoc
 				}
 				addActionTool(s, d, t, &mcp.Tool{Name: t.Name, Title: "Raw Active Directory search", Annotations: readOnly, Description: desc},
 					visible, func(ctx context.Context, _ *mcp.CallToolRequest, in adAPIIn) (*mcp.CallToolResult, map[string]any, error) {

@@ -304,11 +304,11 @@ func TestCapabilityGatesWrites(t *testing.T) {
 	}
 
 	cs = session(t, &config.Config{NoProbe: true, Capabilities: map[string]bool{"ad-account-state": true, "entra-risk": true}}, Deps{})
-	if got := listed(t, cs)["ad_fake"]; !slices.Equal(got, []string{"get", "psos", "disable"}) {
+	if got := listed(t, cs); !slices.Equal(got["ad_fake"], []string{"get", "psos"}) || !slices.Equal(got["ad_fake_write"], []string{"disable"}) {
 		t.Errorf("ad-account-state on: actions %v", got)
 	}
 	// confirm serves only wipe, which is still off.
-	if p := props(t, cs, "ad_fake"); !slices.Equal(p, []string{"action", "reason"}) {
+	if p := props(t, cs, "ad_fake_write"); !slices.Equal(p, []string{"action", "reason"}) {
 		t.Errorf("ad-account-state on: properties %v", p)
 	}
 	res2, err := cs.ListTools(context.Background(), nil)
@@ -316,8 +316,8 @@ func TestCapabilityGatesWrites(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, tl := range res2.Tools {
-		if tl.Name == "ad_fake" && (tl.Annotations == nil || tl.Annotations.ReadOnlyHint || !*tl.Annotations.DestructiveHint) {
-			t.Errorf("ad_fake annotations %+v", tl.Annotations)
+		if tl.Name == "ad_fake_write" && (tl.Annotations == nil || tl.Annotations.ReadOnlyHint || !*tl.Annotations.DestructiveHint) {
+			t.Errorf("ad_fake_write annotations %+v", tl.Annotations)
 		}
 	}
 	if c := status(t, cs, "ad_status")["enabled_capabilities"]; !slices.Equal(anyStrings(c), []string{"ad-account-state"}) {
@@ -360,4 +360,69 @@ func text(res *mcp.CallToolResult) string {
 	}
 	t, _ := res.Content[0].(*mcp.TextContent)
 	return t.Text
+}
+
+// With every capability on, a tool not named *_write is read-only and has
+// no write action, and every tool with a write is named *_write, so a client
+// can allow the reads and ask before each write by name alone.
+func TestWritesOnlyOnWriteTools(t *testing.T) {
+	g, _ := graphStub(t, func(*http.Request) string { return `{}` })
+	cfg := &config.Config{NoProbe: true, ToolGroups: map[string]bool{}, Capabilities: map[string]bool{},
+		Entra: &config.Entra{Cloud: "global"}, AD: &config.AD{TLS: "ldaps", DCs: []string{"127.0.0.1:1"}}}
+	for _, grp := range config.Groups {
+		cfg.ToolGroups[grp] = true
+	}
+	for _, c := range config.Capabilities {
+		cfg.Capabilities[c] = true
+	}
+	a, err := ad.New(cfg.AD, time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := mcp.NewServer(&mcp.Implementation{Name: "t"}, nil)
+	Register(s, Deps{Config: cfg, AD: a, Graph: g})
+	st, ct := mcp.NewInMemoryTransports()
+	ctx := context.Background()
+	if _, err := s.Connect(ctx, st, nil); err != nil {
+		t.Fatal(err)
+	}
+	cs, err := mcp.NewClient(&mcp.Implementation{Name: "c"}, nil).Connect(ctx, ct, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { cs.Close() })
+
+	writes := map[string]bool{} // tool/action of every write in the roster
+	for _, tl := range roster {
+		for _, a := range tl.Actions {
+			if len(a.Capabilities) > 0 {
+				writes[tl.Name+"/"+a.Name] = true
+			}
+		}
+	}
+	res, err := cs.ListTools(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	nWrite := 0
+	for name, actions := range listed(t, cs) {
+		base, isWrite := strings.CutSuffix(name, "_write")
+		hasWrite := slices.ContainsFunc(actions, func(a string) bool { return writes[base+"/"+a] })
+		if isWrite {
+			nWrite++
+			if slices.ContainsFunc(actions, func(a string) bool { return !writes[base+"/"+a] }) {
+				t.Errorf("%s has a read action: %v", name, actions)
+			}
+		} else if hasWrite {
+			t.Errorf("%s has a write action but is not named *_write: %v", name, actions)
+		}
+	}
+	for _, tl := range res.Tools {
+		if ro := tl.Annotations != nil && tl.Annotations.ReadOnlyHint; ro == strings.HasSuffix(tl.Name, "_write") {
+			t.Errorf("%s: ReadOnlyHint %v", tl.Name, ro)
+		}
+	}
+	if nWrite == 0 {
+		t.Error("no *_write tool registered with every capability on")
+	}
 }

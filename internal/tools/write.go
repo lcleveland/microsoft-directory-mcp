@@ -182,21 +182,21 @@ type adOp struct {
 // adOps classifies AD writes by operation, and modifies by attribute.
 // Anything not here, nor in the ad-objects allowlist, is unmapped: refused.
 var adOps = []adOp{
-	{"modify", "userAccountControl", "ad-account-state", "ad_user or ad_computer disable or enable"},
-	{"modify", "lockoutTime", "ad-account-state", "ad_user unlock"},
-	{"modify", "pwdLastSet", "ad-account-state", "ad_user must_change"},
-	{"modify", "accountExpires", "ad-account-state", "ad_user set_expiry"},
-	{"modify", "unicodePwd", "ad-passwords", "ad_user reset_password"},
-	{"modify", "userPassword", "ad-passwords", "ad_user reset_password"},
-	{"modify", "member", "ad-group-membership", "ad_group add_members or remove_members"},
-	{"modify", "gPLink", "ad-gpo-links", "ad_gpo link"},
-	{"modify", "gPOptions", "ad-gpo-links", "ad_gpo block_inheritance"},
-	{"modify", "msDS-PSOAppliesTo", "ad-password-policy", "ad_policy apply"},
-	{"modify", "isDeleted", "ad-delete", "ad_object restore"},
-	{"modify", "distinguishedName", "ad-delete", "ad_object restore"},
-	{"add", "", "ad-objects", "ad_user, ad_group or ad_computer create"},
-	{"delete", "", "ad-delete", "ad_object delete"},
-	{"rename", "", "ad-objects", "ad_object rename or move"},
+	{"modify", "userAccountControl", "ad-account-state", "ad_user_write or ad_computer_write disable or enable"},
+	{"modify", "lockoutTime", "ad-account-state", "ad_user_write unlock"},
+	{"modify", "pwdLastSet", "ad-account-state", "ad_user_write must_change"},
+	{"modify", "accountExpires", "ad-account-state", "ad_user_write set_expiry"},
+	{"modify", "unicodePwd", "ad-passwords", "ad_user_write reset_password"},
+	{"modify", "userPassword", "ad-passwords", "ad_user_write reset_password"},
+	{"modify", "member", "ad-group-membership", "ad_group_write add_members or remove_members"},
+	{"modify", "gPLink", "ad-gpo-links", "ad_gpo_write link"},
+	{"modify", "gPOptions", "ad-gpo-links", "ad_gpo_write block_inheritance"},
+	{"modify", "msDS-PSOAppliesTo", "ad-password-policy", "ad_policy_write apply"},
+	{"modify", "isDeleted", "ad-delete", "ad_object_write restore"},
+	{"modify", "distinguishedName", "ad-delete", "ad_object_write restore"},
+	{"add", "", "ad-objects", "ad_user_write, ad_group_write or ad_computer_write create"},
+	{"delete", "", "ad-delete", "ad_object_write delete"},
+	{"rename", "", "ad-objects", "ad_object_write rename or move"},
 }
 
 // adObjectAttrs is the ad-objects allowlist: by object class, the
@@ -733,7 +733,7 @@ func (d Deps) deleteObject(ctx context.Context, in adIn) (map[string]any, error)
 		return nil, err
 	}
 	out["warning"] = "a delete reaches Entra through sync: if the object is in sync scope, its Entra counterpart is " +
-		"deleted on the next sync cycle. ad_object restore brings it back here, with search_deleted's dn"
+		"deleted on the next sync cycle. ad_object_write restore brings it back here, with search_deleted's dn"
 	return out, nil
 }
 

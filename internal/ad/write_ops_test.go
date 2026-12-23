@@ -34,7 +34,7 @@ func TestWriteKinds(t *testing.T) {
 		t.Errorf("not deleted: %v", f.tree[strings.ToLower(moved)])
 	}
 	// A deleted object, which has no memberships to check, is written only by a restore.
-	if _, err := c.Modify(ctx, moved, "(isDeleted=TRUE)", nil, describe, func() { t.Error("sending called for a refused write") }); err == nil || !strings.Contains(err.Error(), "only ad_object restore") {
+	if _, err := c.Modify(ctx, moved, "(isDeleted=TRUE)", nil, describe, func() { t.Error("sending called for a refused write") }); err == nil || !strings.Contains(err.Error(), "only ad_object_write restore") {
 		t.Errorf("deleted, no show-deleted: %v", err)
 	}
 	if _, err := c.Modify(ctx, moved, "(isDeleted=TRUE)", nil, func(e *ldap.Entry) (any, error) {

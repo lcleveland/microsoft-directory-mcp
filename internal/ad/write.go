@@ -76,7 +76,7 @@ func (c *Client) Modify(ctx context.Context, dn, class string, attrs []string, v
 		// A deleted object is written only by a modify that itself shows deleted objects: a restore.
 		if m, ok := req.(*ldap.ModifyRequest); strings.EqualFold(e.GetAttributeValue("isDeleted"), "TRUE") &&
 			(!ok || ldap.FindControl(m.Controls, ldap.ControlTypeMicrosoftShowDeleted) == nil) {
-			return fmt.Errorf("%s is deleted: only ad_object restore writes it", e.DN)
+			return fmt.Errorf("%s is deleted: only ad_object_write restore writes it", e.DN)
 		}
 		if r, ok := req.(*ldap.ModifyDNRequest); ok && r.NewSuperior != "" {
 			to, err := c.DomainOf(ctx, r.NewSuperior)
