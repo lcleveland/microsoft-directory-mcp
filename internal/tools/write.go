@@ -57,9 +57,12 @@ func confirmInClient(ctx context.Context, req *mcp.CallToolRequest, tool, action
 			return nil, err
 		}
 		res, _ := req.Params.InputResponses[confirmID].(*mcp.ElicitResult)
-		return nil, personAllowed(res)
+		return nil, personAllowed(res, tool, action, in)
 	}
 	if c := req.ClientCapabilities(); c == nil || c.Elicitation == nil {
+		return nil, nil
+	}
+	if batched(tool, action, in) {
 		return nil, nil
 	}
 	var f struct{ ID, DN, Path, UPN, Name, Reason string }
@@ -67,7 +70,10 @@ func confirmInClient(ctx context.Context, req *mcp.CallToolRequest, tool, action
 	_ = json.Unmarshal(b, &f)
 	q := &mcp.ElicitParams{Message: fmt.Sprintf("Allow %s %s on %s?\nReason: %s", tool, action,
 		cmp.Or(f.ID, f.DN, f.Path, f.UPN, f.Name, "(no target)"), strings.TrimSpace(f.Reason)),
-		RequestedSchema: map[string]any{"type": "object", "properties": map[string]any{}}}
+		RequestedSchema: map[string]any{"type": "object", "properties": map[string]any{
+			"batch": map[string]any{"type": "boolean", "default": false, "title": "Apply to the rest of this batch",
+				"description": "For 10 minutes, the same action, reason and settings on other objects run without asking"},
+		}}}
 	// The per-request _meta version is stamped only by clients speaking 2026-07-28 or later, and is the
 	// negotiated one; req.ProtocolVersion() falls back to the version the client asked for, which a
 	// server may have negotiated down.
@@ -78,7 +84,7 @@ func confirmInClient(ctx context.Context, req *mcp.CallToolRequest, tool, action
 	if err != nil {
 		return nil, fmt.Errorf("could not ask for confirmation in the client (%w); nothing was changed", err)
 	}
-	return nil, personAllowed(res)
+	return nil, personAllowed(res, tool, action, in)
 }
 
 const (
@@ -153,8 +159,9 @@ func redeemApproval(state, tool, action string, in any) error {
 	return nil
 }
 
-// personAllowed refuses unless the person accepted.
-func personAllowed(res *mcp.ElicitResult) error {
+// personAllowed refuses unless the person accepted; an accept with batch
+// ticked approves the call's batch.
+func personAllowed(res *mcp.ElicitResult, tool, action string, in any) error {
 	if res == nil || res.Action != "accept" {
 		action := "no answer"
 		if res != nil {
@@ -162,7 +169,41 @@ func personAllowed(res *mcp.ElicitResult) error {
 		}
 		return fmt.Errorf("the person in the client did not allow it (%s); nothing was changed", action)
 	}
+	if res.Content["batch"] == true {
+		batches.Lock()
+		batches.m[batchKey(tool, action, in)] = time.Now().Add(approvalTTL)
+		batches.Unlock()
+	}
 	return nil
+}
+
+// targetFields name the object a write acts on, or creates; a batch approval
+// covers calls that differ only in these.
+var targetFields = []string{"id", "dn", "confirm", "name", "sam_account_name", "upn"}
+
+// batches holds approved batch keys until they expire.
+var batches = struct {
+	sync.Mutex
+	m map[string]time.Time
+}{m: map[string]time.Time{}}
+
+// batchKey is the tool, action and arguments without targetFields, as JSON
+// with sorted keys.
+func batchKey(tool, action string, in any) string {
+	var args map[string]any
+	b, _ := json.Marshal(in)
+	_ = json.Unmarshal(b, &args)
+	for _, f := range targetFields {
+		delete(args, f)
+	}
+	b, _ = json.Marshal(args)
+	return tool + "\x00" + action + "\x00" + string(b)
+}
+
+func batched(tool, action string, in any) bool {
+	batches.Lock()
+	defer batches.Unlock()
+	return time.Now().Before(batches.m[batchKey(tool, action, in)])
 }
 
 // audited is a write error the rails have logged already; any other error

@@ -972,3 +972,34 @@ func TestWriteApprovalBound(t *testing.T) {
 		t.Errorf("replayed approval accepted, %d writes", writes()-n)
 	}
 }
+
+// u9 is a plain cloud user, like u1.
+const u9 = "00000000-0000-0000-0000-000000000009"
+
+// Accepted with batch ticked, the same write on other objects goes ahead
+// without asking for approvalTTL, over both protocols; any other change
+// (here the reason) asks again.
+func TestWriteBatchApproval(t *testing.T) {
+	for _, versions := range [][]string{nil, {"2025-11-25"}} {
+		batches.Lock()
+		clear(batches.m)
+		batches.Unlock()
+		asked := 0
+		cs, writes := confirmSession(t, versions, &mcp.ClientOptions{
+			ElicitationHandler: func(context.Context, *mcp.ElicitRequest) (*mcp.ElicitResult, error) {
+				asked++
+				return &mcp.ElicitResult{Action: "accept", Content: map[string]any{"batch": true}}, nil
+			}})
+		for _, c := range []struct {
+			id, reason string
+			asked      int
+		}{{u1, "test", 1}, {u9, "test", 1}, {u9, "other", 2}} {
+			if out, isErr := call(t, cs, "entra_user_write", map[string]any{"action": "disable", "id": c.id, "reason": c.reason}); isErr || asked != c.asked {
+				t.Errorf("%v %s %q: isErr %v, asked %d: %v", versions, c.id, c.reason, isErr, asked, out)
+			}
+		}
+		if writes() < 3 {
+			t.Errorf("%v: %d writes", versions, writes())
+		}
+	}
+}
