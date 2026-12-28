@@ -213,3 +213,34 @@ func TestExtractXLSX(t *testing.T) {
 		t.Error("xlsx without a workbook accepted")
 	}
 }
+
+func TestTextResultPages(t *testing.T) {
+	text := strings.Repeat("é", maxText*5/4) // 2 bytes each: two and a half pages
+	var got strings.Builder
+	offset, calls := 0, 0
+	for {
+		out, err := textResult("a.txt", []byte(text), offset)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got.WriteString(out["text"].(string))
+		if calls++; out["total_bytes"] != len(text) || calls > 3 {
+			t.Fatalf("call %d: %v", calls, out["total_bytes"])
+		}
+		next, ok := out["next_offset"].(int)
+		if !ok {
+			break
+		}
+		offset = next
+	}
+	if got.String() != text || calls != 3 {
+		t.Errorf("%d calls, %d of %d bytes", calls, got.Len(), len(text))
+	}
+	// An offset inside a rune moves to the next one; past the end is refused.
+	if out, err := textResult("a.txt", []byte("éa"), 1); err != nil || out["text"] != "a" {
+		t.Errorf("mid-rune offset: %v, %v", out, err)
+	}
+	if _, err := textResult("a.txt", []byte("ab"), 3); err == nil {
+		t.Error("offset past the end accepted")
+	}
+}
