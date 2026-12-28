@@ -191,3 +191,25 @@ func TestFilesSearchRegionDefaultsToNAM(t *testing.T) {
 		t.Errorf("search body %s", body)
 	}
 }
+
+func TestExtractXLSX(t *testing.T) {
+	xlsx := zipOf(t, map[string]string{
+		"xl/workbook.xml": `<workbook xmlns:r="rel"><sheets><sheet name="Recon" r:id="rId2"/><sheet name="Notes" r:id="rId1"/></sheets></workbook>`,
+		"xl/_rels/workbook.xml.rels": `<Relationships><Relationship Id="rId1" Target="worksheets/sheet1.xml"/>` +
+			`<Relationship Id="rId2" Target="/xl/worksheets/sheet2.xml"/></Relationships>`,
+		"xl/sharedStrings.xml":     `<sst><si><t>Account</t></si><si><r><t>Pre</t></r><r><t>paid</t></r></si></sst>`,
+		"xl/worksheets/sheet1.xml": `<worksheet><sheetData><row><c r="A1" t="inlineStr"><is><t>hi	there</t></is></c></row></sheetData></worksheet>`,
+		"xl/worksheets/sheet2.xml": `<worksheet><sheetData>` +
+			`<row r="1"><c r="A1" t="s"><v>0</v></c><c r="C1" t="s"><v>1</v></c></row>` +
+			`<row r="2"><c r="B2"><f>SUM(1,2)</f><v>3</v></c><c r="C2" t="b"><v>1</v></c></row>` +
+			`<row r="3"/></sheetData></worksheet>`,
+	})
+	got, err := extractText("15002 - Prepaid.xlsx", xlsx)
+	want := "--- sheet Recon\nAccount\t\tPrepaid\n\t3\tTRUE\n--- sheet Notes\nhi there\n"
+	if err != nil || got != want {
+		t.Errorf("%q, %v; want %q", got, err, want)
+	}
+	if _, err := extractText("bad.xlsx", zipOf(t, map[string]string{"x": "y"})); err == nil {
+		t.Error("xlsx without a workbook accepted")
+	}
+}
