@@ -3,6 +3,7 @@
 {
   lib,
   buildGoModule,
+  poppler-utils,
   versionCheckHook,
 }:
 
@@ -31,10 +32,14 @@ buildGoModule (finalAttrs: {
     "-w"
     "-X"
     "github.com/lcleveland/microsoft-directory-mcp/internal/version.Version=${finalAttrs.version}"
+    "-X"
+    "github.com/lcleveland/microsoft-directory-mcp/internal/tools.pdftotext=${lib.getExe' poppler-utils "pdftotext"}"
   ];
 
   # subPackages also narrows what checkPhase tests; unset it so the whole
   # ./internal suite runs (all hermetic, httptest on loopback).
+  nativeCheckInputs = [ poppler-utils ];
+
   preCheck = ''
     unset subPackages
   '';

@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"io"
 	"net/http"
+	"os/exec"
 	"strings"
 	"testing"
 )
@@ -54,6 +55,29 @@ func TestExtractText(t *testing.T) {
 		if _, err := extractText(c.name, c.b); err == nil {
 			t.Errorf("%s: no error", c.name)
 		}
+	}
+}
+
+// minimalPDF is a one-page PDF saying "Policy period 2026"; pdftotext
+// rebuilds the missing xref table.
+const minimalPDF = "%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n" +
+	"2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n" +
+	"3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 300 100]/Contents 4 0 R/Resources<</Font<</F1 5 0 R>>>>>>endobj\n" +
+	"4 0 obj<</Length 48>>stream\nBT /F1 12 Tf 10 50 Td (Policy period 2026) Tj ET\nendstream endobj\n" +
+	"5 0 obj<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>endobj\n" +
+	"trailer<</Root 1 0 R>>\n%%EOF\n"
+
+func TestExtractPDF(t *testing.T) {
+	if _, err := exec.LookPath(pdftotext); err != nil {
+		t.Skip("no pdftotext")
+	}
+	got, err := extractText("Policy.PDF", []byte(minimalPDF))
+	if err != nil || !strings.Contains(got, "Policy period 2026") {
+		t.Errorf("%q, %v", got, err)
+	}
+	blank := strings.Replace(minimalPDF, "(Policy period 2026) Tj", "(                 ) Tj", 1)
+	if _, err := extractText("scan.pdf", []byte(blank)); err == nil || !strings.Contains(err.Error(), "no text layer") {
+		t.Errorf("blank page: %v", err)
 	}
 }
 
