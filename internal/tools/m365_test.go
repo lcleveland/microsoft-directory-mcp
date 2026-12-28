@@ -154,3 +154,40 @@ func TestFilesReadRefusesFolders(t *testing.T) {
 		t.Errorf("%d calls to Graph, want 3", n)
 	}
 }
+
+func TestMailFilterSendsNoDefaultSort(t *testing.T) {
+	cs, seen := entraSession(t, nil, func(*http.Request) string { return `{"value":[]}` })
+	for _, args := range []map[string]any{
+		{"action": "search", "mailbox": "a@example.com", "filter": "hasAttachments eq true"},
+		{"action": "search", "mailbox": "a@example.com"},
+	} {
+		if out, isErr := call(t, cs, "entra_mail", args); isErr {
+			t.Fatalf("%v: %v", args, out)
+		}
+	}
+	reqs := seen()
+	if got := reqs[0].URL.Query().Get("$orderby"); got != "" {
+		t.Errorf("filter sent $orderby %q", got)
+	}
+	if got := reqs[1].URL.Query().Get("$orderby"); got != "receivedDateTime desc" {
+		t.Errorf("no filter sent $orderby %q", got)
+	}
+}
+
+func TestFilesSearchRegionDefaultsToNAM(t *testing.T) {
+	var body string
+	cs, _ := entraSession(t, nil, func(r *http.Request) string {
+		if r.URL.Path == "/v1.0/sites/root" {
+			return `{"siteCollection":{"hostname":"x"}}`
+		}
+		b, _ := io.ReadAll(r.Body)
+		body = string(b)
+		return `{"value":[]}`
+	})
+	if out, isErr := call(t, cs, "entra_files", map[string]any{"action": "search", "query": "x"}); isErr {
+		t.Fatalf("search: %v", out)
+	}
+	if !strings.Contains(body, `"region":"NAM"`) {
+		t.Errorf("search body %s", body)
+	}
+}
