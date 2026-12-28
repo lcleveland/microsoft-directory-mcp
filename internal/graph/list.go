@@ -24,6 +24,7 @@ type Params struct {
 	Sort   string   `json:"sort,omitempty"`   // $orderby
 	Fields []string `json:"fields,omitempty"` // $select
 	Expand string   `json:"-"`                // $expand, fixed by the action
+	Prefer string   `json:"-"`                // Prefer header, such as outlook.body-content-type="text"
 	// Shape, if set, cuts each item before the page caps count it: for
 	// collections that refuse $select.
 	Shape func(map[string]any) map[string]any `json:"-"`
@@ -76,10 +77,22 @@ func (p Params) url(path string) (string, bool) {
 	return path, eventual || strings.Contains(path, "$count")
 }
 
+// headers are a GET's extra headers.
+func headers(eventual bool, prefer string) http.Header {
+	h := http.Header{}
+	if eventual {
+		h.Set("ConsistencyLevel", "eventual")
+	}
+	if prefer != "" {
+		h.Set("Prefer", prefer)
+	}
+	return h
+}
+
 // Object GETs the object at path with p's $select and $expand into out.
 func (c *Client) Object(ctx context.Context, path string, p Params, out any) error {
 	u, eventual := p.url(c.graphURL + path)
-	b, err := c.send(ctx, http.MethodGet, u, eventual, nil)
+	b, err := c.send(ctx, http.MethodGet, u, headers(eventual, p.Prefer), nil)
 	if err != nil {
 		return err
 	}
@@ -161,7 +174,7 @@ func (c *Client) Fetch(ctx context.Context, path string, p Params, cursorIn stri
 	} else {
 		cur.URL, cur.Eventual = p.url(c.graphURL + path)
 	}
-	b, err := c.send(ctx, http.MethodGet, cur.URL, cur.Eventual, nil)
+	b, err := c.send(ctx, http.MethodGet, cur.URL, headers(cur.Eventual, ""), nil)
 	if err != nil {
 		return nil, nil, err
 	}

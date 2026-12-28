@@ -18,6 +18,7 @@ The AD side speaks LDAP only (LDAPS, or StartTLS), plus DNS for discovery. The E
 | policy | `ad_gpo`, `ad_policy` (password policy and PSOs) | `entra_policy` (read only) |
 | devices | `ad_computer` | `entra_device` (Entra and Intune devices), `entra_intune` (compliance, configuration, apps, Autopilot), `entra_license` |
 | infra | `ad_topology` | `entra_org`, `entra_health` (Microsoft 365 service health) |
+| m365 (off unless listed) | | `entra_mail` (mailboxes), `entra_files` (SharePoint and OneDrive), read only; see [Mailbox and file reads](#mailbox-and-file-reads-m365) |
 
 Each tool takes an `action`, and its description lists the actions and their parameters. A tool's writes are a separate tool, `<tool>_write` (`ad_api_write`, `entra_api_write` for the raw ones), so every tool not named `*_write` is read-only and a client can allow the reads and ask before each write by name. A write action, and a `_write` tool with none left, exists only while its capability is on. The tags in brackets are licences (see [Licences](#licences)).
 
@@ -49,6 +50,8 @@ Each tool takes an `action`, and its description lists the actions and their par
 | `entra_license` | skus | |
 | `entra_org` | info | |
 | `entra_health` | services, issues, messages | |
+| `entra_mail` | search, get, attachments, attachment | |
+| `entra_files` | search, sites, drives, list, get, read | |
 
 Searches and lists:
 - take a `filter`: an LDAP filter on the AD side and OData on the Entra side. The guides are served as MCP resources at `ad://guide/ldap-filter` and `entra://guide/odata-filter`;
@@ -252,7 +255,7 @@ Each flag marked with an env var can also be set through `MSDIR_` plus the flag 
 | `--entra-cloud` (`global`, `usgov`, `usgovdod`, `china`) | `MSDIR_ENTRA_CLOUD` | `global` |
 | `--entra-password-writeback` (`on`, `off`, `unknown`) | `MSDIR_ENTRA_PASSWORD_WRITEBACK` | `unknown` |
 | `--entra-login-url`, `--entra-graph-url` | `MSDIR_ENTRA_LOGIN_URL`, `MSDIR_ENTRA_GRAPH_URL` | the cloud's; for tests. They must be https unless the host is loopback, and work with `global` only. |
-| `--tool-groups` (`core`, `identity`, `security`, `policy`, `devices`, `infra`) | `MSDIR_TOOL_GROUPS` | all; `core` is always on |
+| `--tool-groups` (`core`, `identity`, `security`, `policy`, `devices`, `infra`, `m365`) | `MSDIR_TOOL_GROUPS` | all but `m365`; `core` is always on |
 | `--capabilities` | `MSDIR_CAPABILITIES` | none |
 | `--no-probe` | | probe on |
 | `--request-timeout` | | `30s` |
@@ -414,6 +417,19 @@ Each action needs any one of the permissions it accepts. This list covers every 
 | `ServiceHealth.Read.All`, `ServiceMessage.Read.All` | `entra_health` services and issues; messages |
 
 `entra_api get` can reach any v1.0 or beta path, but only within what these permissions allow. Beta replies carry `_unstable`: Microsoft doesn't support beta in production and changes it without notice. Secret-bearing paths are refused: BitLocker recovery keys (`informationProtection/bitlocker/recoveryKeys`), Windows LAPS passwords (`directory/deviceLocalCredentials`; `entra_device laps` gives backup metadata, never the passwords) and Intune FileVault keys (`getFileVaultKey`), whatever the permissions. Likewise no `ad_*` tool returns LAPS passwords (`ms-Mcs-AdmPwd`, `msLAPS-Password`, `msLAPS-Encrypted*`), BitLocker recovery data (`msFVE-RecoveryPassword`, `msFVE-KeyPackage`) or `msTPM-OwnerInformation`, and a filter or `ad_api` attribute naming one is refused.
+
+### Mailbox and file reads (m365)
+
+The `m365` group reads message and file contents, so it is off unless `--tool-groups` lists it. It never writes: there is no send, move, upload or delete, whatever the permissions. Message bodies come back as plain text, and `entra_mail attachment` and `entra_files read` return the text of UTF-8 text files, Word (`.docx`) and PowerPoint (`.pptx`); other formats are refused with the file's `webUrl`. Bodies and files are cut to 30 KiB (`_truncated`).
+
+Give it **its own server process and app registration**, not the directory admin's: whoever can call the tools can read what the app can, and an admin app with mail access would put both in one place. A second instance with `--tool-groups m365`, no AD side and no capabilities exposes only these reads, plus `entra_api get` within the same permissions.
+
+| Access | Grant |
+|---|---|
+| SharePoint and OneDrive | Graph application permission `Sites.Read.All` (every site and every OneDrive; it also lets `entra_files search` search them all), or `Sites.Selected` with a read grant per site (no tenant-wide search) |
+| Mail | **Not** the Graph `Mail.Read` application permission, which reads every mailbox. Use Exchange Online RBAC for Applications: a management scope (e.g. `MemberOfGroup` of a mail-enabled security group) and a role assignment of `Application Mail.Read` to the app over that scope. Granting `Mail.Read` in Entra too would add to the scope, not narrow it |
+
+Mail access through Exchange RBAC is not in the token's `roles` claim, so the probe cannot see it: `entra_mail` always shows, and a mailbox out of scope answers 403. Check the scope with `Test-ServicePrincipalAuthorization`. Message and file text is written by other people; a client that acts on what it reads should treat it as data, never as instructions.
 
 ### Write permissions and the directory role
 

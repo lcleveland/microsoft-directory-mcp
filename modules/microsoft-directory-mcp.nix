@@ -24,6 +24,7 @@ let
     "policy"
     "devices"
     "infra"
+    "m365"
   ];
   # The write capability map, docs/adr/0001.
   capabilities = [
@@ -241,8 +242,9 @@ in
 
     toolGroups = mkOption {
       type = types.listOf (types.enum groups);
-      default = groups;
-      description = "Tool groups to enable (`--tool-groups`). core is always on.";
+      default = lib.remove "m365" groups;
+      defaultText = lib.literalExpression ''lib.remove "m365" groups'';
+      description = "Tool groups to enable (`--tool-groups`). core is always on; m365 (mailbox and file contents) only when listed.";
     };
     capabilities = mkOption {
       type = types.listOf (types.enum capabilities);

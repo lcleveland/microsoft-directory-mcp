@@ -194,8 +194,8 @@ func TestToolGroups(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, g := range Groups {
-		if !c.GroupOn(g) {
-			t.Errorf("%s off by default", g)
+		if c.GroupOn(g) != (g != "m365") {
+			t.Errorf("%s: on %v by default", g, c.GroupOn(g))
 		}
 	}
 	if c.NoProbe || c.Entra.PasswordWriteback != "unknown" {

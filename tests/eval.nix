@@ -269,7 +269,7 @@ in
     } --help 2>&1 || true)
     echo "$help" | grep -qF -- "(${lib.concatStringsSep ", " (enumValues opts.capabilities)});" \
       || { echo "capabilities differ from the binary's:"; echo "$help"; exit 1; }
-    echo "$help" | grep -qF -- "\"${lib.concatStringsSep "," (enumValues opts.toolGroups)}\"" \
+    echo "$help" | grep -qF -- "(${lib.concatStringsSep ", " (enumValues opts.toolGroups)});" \
       || { echo "tool groups differ from the binary's:"; echo "$help"; exit 1; }
     echo "$help" | grep -qF -- "${lib.concatStringsSep "|" (lib.sort lib.lessThan clouds)} " \
       || { echo "clouds differ from the binary's:"; echo "$help"; exit 1; }

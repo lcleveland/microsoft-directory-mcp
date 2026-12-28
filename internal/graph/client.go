@@ -221,7 +221,7 @@ func (c *Client) Do(ctx context.Context, method, path string, body, out any) err
 			return err
 		}
 	}
-	resp, err := c.send(ctx, method, c.URL(path), false, b)
+	resp, err := c.send(ctx, method, c.URL(path), nil, b)
 	if err != nil || out == nil || len(resp) == 0 {
 		return err
 	}
@@ -233,11 +233,18 @@ const (
 	maxWait    = time.Minute
 )
 
-// send makes one request. A 401 fetches a fresh token and retries once. A
+// Raw GETs path and returns the reply's bytes as they are, such as a file's
+// content (Graph redirects to a pre-authenticated download URL, and the
+// redirect drops the bearer token, as it goes to another host).
+func (c *Client) Raw(ctx context.Context, path string) ([]byte, error) {
+	return c.send(ctx, http.MethodGet, c.URL(path), nil, nil)
+}
+
+// send makes one request, with hdr's headers added. A 401 fetches a fresh token and retries once. A
 // GET answered 429 or 503 waits out Retry-After and retries, unless the wait
 // is over maxWait or would outlast ctx's deadline; other methods are never
 // retried.
-func (c *Client) send(ctx context.Context, method, u string, eventual bool, body []byte) ([]byte, error) {
+func (c *Client) send(ctx context.Context, method, u string, hdr http.Header, body []byte) ([]byte, error) {
 	force, refreshed := false, false
 	for retries := 0; ; {
 		tok, _, err := c.bearer(ctx, force)
@@ -254,8 +261,8 @@ func (c *Client) send(ctx context.Context, method, u string, eventual bool, body
 		if body != nil {
 			req.Header.Set("Content-Type", "application/json")
 		}
-		if eventual {
-			req.Header.Set("ConsistencyLevel", "eventual")
+		for k, v := range hdr {
+			req.Header[k] = v
 		}
 		resp, err := c.hc.Do(req)
 		if err != nil {

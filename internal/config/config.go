@@ -51,7 +51,11 @@ type Entra struct {
 }
 
 // Groups are the tool groups, in roster order. core is always on.
-var Groups = []string{"core", "identity", "security", "policy", "devices", "infra"}
+var Groups = []string{"core", "identity", "security", "policy", "devices", "infra", "m365"}
+
+// DefaultGroups are Groups but m365: mailbox and file contents are read
+// only when the operator asks for them.
+var DefaultGroups = Groups[:len(Groups)-1]
 
 // Capabilities are the write classes the operator can enable, all off by
 // default. See docs/adr/0001-write-capability-map.md.
@@ -163,7 +167,7 @@ func Parse(args []string, getenv func(string) string) (*Config, []string, error)
 	str(&login, "entra-login-url", "", "login base URL, instead of the cloud's (tests)")
 	str(&graphURL, "entra-graph-url", "", "Graph base URL, instead of the cloud's (tests)")
 	str(&e.PasswordWriteback, "entra-password-writeback", "unknown", "on|off|unknown, operator-declared (Graph cannot detect it)")
-	str(&groups, "tool-groups", strings.Join(Groups, ","), "comma-separated tool groups to enable; core is always on")
+	str(&groups, "tool-groups", strings.Join(DefaultGroups, ","), "comma-separated tool groups to enable ("+strings.Join(Groups, ", ")+"); all but m365 by default; core is always on")
 	str(&caps, "capabilities", "", "comma-separated write capabilities to enable ("+strings.Join(Capabilities, ", ")+"); none by default")
 	fs.BoolVar(&c.NoProbe, "no-probe", false, "skip the startup probe and show every action")
 	fs.DurationVar(&c.RequestTimeout, "request-timeout", 30*time.Second, "per-request timeout")
